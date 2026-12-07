@@ -196,9 +196,12 @@ class PublishingReviewFixesTest extends TestCase
             : null;
         $t = $this->approved(PostType::FacebookText, '2026-12-04 06:00:00');
 
+        // The attempt time (fb_started_at) comes from the clock, so the clock is set to each run's time.
+        CarbonImmutable::setTestNow($this->at('2026-12-04 06:00:05'));
         $this->publisher()->run($this->at('2026-12-04 06:00:05'));
         $this->assertSame(TargetState::Failed, $t->fresh()->state);
 
+        CarbonImmutable::setTestNow($this->at('2026-12-04 06:01:10'));
         $this->publisher()->run($this->at('2026-12-04 06:01:10'));
 
         $fresh = $t->fresh();

@@ -80,6 +80,8 @@ class ComposerTest extends TestCase
 
     public function test_create_post_with_facebook_and_instagram_versions(): void
     {
+        // The form refuses a time in the past, so the clock is set before the chosen time.
+        $this->travelTo(CarbonImmutable::parse('2026-12-01 09:00:00', 'UTC'));
         Livewire::test(CreatePost::class)
             ->fillForm([
                 'caption' => 'Sangli raisins, graded and packed.',

@@ -27,6 +27,8 @@ class CalendarTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // The fixed dates below (3 to 6 Dec 2026) must stay in the future: the calendar refuses moves into the past.
+        $this->travelTo(CarbonImmutable::parse('2026-12-01 09:00:00', 'UTC'));
         $this->actingAs(User::where('email', User::LOCAL_OWNER_EMAIL)->firstOrFail());
         Filament::setCurrentPanel('app');
         $this->brand = Brand::where('slug', 'moggies-international')->firstOrFail();
