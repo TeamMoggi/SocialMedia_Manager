@@ -15,6 +15,7 @@ use App\Models\PostMedia;
 use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -132,9 +133,24 @@ final class PostForm
                         ->live(debounce: 500)
                         ->visible(fn (Get $get): bool => (bool) $get('ig_on')),
                 ]),
+            // Website posts (SM-012): on a new post here; on a saved post with the "Show on website" button.
+            Section::make('Show on website')
+                ->description('Nothing goes to a website unless you tick it. The post goes there once it is live. Not part of the post, so it never changes its approval.')
+                ->collapsible()
+                ->visible(fn (?Post $record): bool => $record === null)
+                ->schema([
+                    CheckboxList::make('website_ids')
+                        ->label('Websites')
+                        ->options(fn (): array => Filament::getTenant()?->websites()->orderBy('id')->pluck('name', 'id')->all() ?? []),
+                    Textarea::make('website_caption')->label('Website caption (empty = the post caption without hashtags)')->rows(3)->maxLength(600),
+                    TextInput::make('website_alt')->label('Picture description (empty = a standard one)')->maxLength(250),
+                    Toggle::make('website_ai')->label('Picture made with AI and shows a person'),
+                ]),
             View::make('filament.posts.preview')
                 ->visible(fn (?Post $record): bool => $record !== null),
             View::make('filament.posts.sending')
+                ->visible(fn (?Post $record): bool => $record !== null),
+            View::make('filament.posts.websites')
                 ->visible(fn (?Post $record): bool => $record !== null),
             View::make('filament.posts.history')
                 ->visible(fn (?Post $record): bool => $record !== null),
