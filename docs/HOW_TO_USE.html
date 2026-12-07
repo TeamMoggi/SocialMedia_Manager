@@ -42,13 +42,13 @@ footer{margin-top:40px;color:var(--muted);font-size:13px;border-top:1px solid va
 <header>
   <div class="plate"><img src="assets/moggies-international-logo.png" alt="Moggies International logo"></div>
   <div class="name">Moggies International<small>SocialMedia Manager &middot; How to use</small></div>
-  <div class="meta">Updated 26 November 2026<br>Up to SM-011 (SM-010 publisher, LinkedIn connect)</div>
+  <div class="meta">Updated 7 December 2026<br>Up to SM-012 (Website posts)</div>
 </header>
 
 <h1>How to use SocialMedia Manager</h1>
 <p class="lede">Our own app for planning, approving, publishing and measuring posts on Instagram, Facebook and the LinkedIn company page. It runs on this laptop. This guide grows with every step that changes what you can do.</p>
 
-<div class="note warn"><b>Where we are:</b> since 23 November 2026 the Library, Posts, approval and Calendar are live in the App you open every day. The app is connected to the Facebook Page and Instagram (since 20 November 2026). With SM-009 you can find every photo and video in the <b>Library</b>, write posts with a Facebook and an Instagram version, check them, <b>approve</b> them and move them on the <b>Calendar</b>. Approved posts are <b>not sent yet</b>: automatic posting (SM-010) is built and waits for its merge and update, for the first real posts on Fri 4 December 2026. Until then, anything that cannot wait goes through Meta Business Suite or LinkedIn's own scheduler. The section <b>Automatic posting</b> below says how it will work. LinkedIn approved our access on 25 November 2026; with SM-011 the app can <b>connect the LinkedIn company page</b> (see LinkedIn below). Posting to LinkedIn from the app comes in a later step.</div>
+<div class="note warn"><b>Where we are:</b> the App you open every day has the Library, Posts, approval, the Calendar and <b>automatic posting</b> to the Facebook Page and Instagram (SM-010), and the <b>LinkedIn company page</b> is connected (SM-011, key until 25 January 2027; posting to LinkedIn from the app comes in a later step). <b>Website posts</b> (SM-012, below) is built in the test copy and waits for its merge: after that you save each website's key once, and from then on you choose here which Instagram and Facebook posts the two websites show. Until then both home pages keep the lists Claude made by hand on 22 November 2026.</div>
 
 <h2>What you will see</h2>
 <ul>
@@ -172,6 +172,18 @@ footer{margin-top:40px;color:var(--muted);font-size:13px;border-top:1px solid va
 <li>Each post's page has a <b>Sending</b> block: the state per network, the link once published, and the last error.</li>
 </ul>
 
+<h2>Website posts</h2>
+<p>Both home pages (moggiesinternational.com and moggies.in) have a section <i>From our Instagram &amp; Facebook</i>. You choose here which posts each site shows; the app sends the picture, the website caption, the date and the link, and takes a post off when you untick it.</p>
+<ul>
+<li><b>Once per site: the key.</b> In each site's WordPress, open <b>Settings &gt; Social posts</b> and copy the key. In the app, open <b>Websites</b> (left menu), press <b>Change</b> on that site, paste the key, save, then press <b>Test</b>. It should say the site answered. The key is stored encrypted and never shown again. <b>smm:doctor</b> says "key saved" or "no key yet" per site.</li>
+<li><b>Picking:</b> <b>Website posts</b> (left menu) lists every Instagram and Facebook post of the brand, newest first, with one tick column per site. Tick a post for a site to show it there; untick to take it off. <b>Refresh from Meta</b> reads new posts at once (it also happens in the daily run). <b>Send now</b> sends at once (it also happens within a minute while the app is open).</li>
+<li><b>Posts made in the app:</b> when you write a post, the section <b>Show on website</b> lets you tick the sites in advance; on a saved post, use the <b>Show on website</b> button at the top. The post goes to the site once it is live, because the site needs its link. These choices are not part of the post, so they never change its approval.</li>
+<li><b>Website details</b> (row button on Website posts, or the same fields under Show on website): the <b>website caption</b> (empty = the post caption without hashtags, at most 600 characters), the <b>picture description</b> for screen readers (empty = "Moggies International post: " and the first sentence), and the <b>AI tick</b> for a picture made with AI that shows a person (the site then shows "Visual made with AI"). Changing any of them sends the post again.</li>
+<li><b>What the states mean</b> (column <i>On the websites</i>, and on the post page): <b>On .com &#10003;</b> = the site shows it; <b>waiting</b> = it goes at the next send; <b>failed: &lt;reason&gt;</b> = it could not be sent, with the reason in plain words (the app tries again after 1, 5 and 15 minutes, then in the daily run; a refused key waits until you save the key again); <b>being taken off</b> = unticked, removal on its way. A post deleted on Instagram or Facebook is taken off the sites by itself, with one bell message.</li>
+<li><b>The switch from the hand-made lists:</b> each site keeps its hand-made list until 3 posts from the app have arrived. The app therefore sends the first posts for a site together in one pass, so the home page changes once, to the same posts. A site keeps the newest 30 it receives and shows the newest 6.</li>
+<li><b>The test copy</b> (Dev) never sends to the real websites, only to the local copies (<code>moggies.local</code>, <code>moggies.inadmin</code>). Real sending happens only from App.</li>
+</ul>
+
 <h2>Test send</h2>
 <p><b>Test send</b> (left menu) takes one photo (.jpg) and one video (.mp4 or .mov) from the <b>Library</b> through every step to Instagram and Facebook and <b>stops just before publishing: nothing is published</b>.</p>
 <ul>
@@ -229,6 +241,7 @@ php artisan smm:doctor</pre>
 <li><code>scripts\windows\wake-at.ps1 -Times "&lt;ISO times&gt;"</code>: makes one-time tasks <code>\SocialMediaManager\Publish-&lt;yyyyMMddHHmm UTC&gt;</code> (wake to run, Interactive, no administrator prompt) and removes the ones no longer needed; <code>publish.ps1</code> is what they run; <code>notify.ps1</code> shows the Windows pop-up. The app calls <code>wake-at.ps1</code> itself after every approval, time change and publish pass. In Dev it only works with <code>-AllowDev</code>.</li>
 <li>Timing values are in <code>config/smm.php</code> under <code>publishing</code> (15-minute on-time window, retries 1/4/10 minutes, 3 catch-up days, Facebook window 10 minutes to 75 days, Instagram lead 15/30 minutes).</li>
 <li>Before sending anything the publisher checks <code>Approval::stillApproved()</code>; a post that changed is withdrawn, not sent.</li>
+<li><b>Website posts:</b> <code>smm:websites:send [--compare]</code> sends picks and takes unpicked posts off (every minute while the app is open when there is work; <code>--compare</code> in the daily run also checks what each site holds). <code>smm:websites:import-picks docs/website-picks-2026-11-22.json</code> brought in the hand-made lists once (run it after Refresh from Meta; a site with any link not found gets no picks; running it again changes nothing). Signed requests: HMAC-SHA256 of timestamp, method, route and body, 5-minute window; values in <code>config/smm.php</code> under <code>websites</code>.</li>
 </ul>
 
 <h2>For Claude: Library commands</h2>

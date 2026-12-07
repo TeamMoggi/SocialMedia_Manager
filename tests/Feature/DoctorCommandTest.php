@@ -77,4 +77,17 @@ class DoctorCommandTest extends TestCase
         app()->bind('smm.powercfg', fn () => fn () => "Current AC Power Setting Index: 0x00000001\n");
         $this->artisan('smm:doctor')->expectsOutputToContain('OK    Wake timers are on while plugged in')->assertExitCode(0);
     }
+
+    public function test_doctor_lists_each_website_key(): void
+    {
+        $brand = Brand::create(['name' => 'Moggies Test']);
+        $brand->websites()->create(['name' => 'moggiesinternational.com', 'short_name' => '.com', 'address' => 'https://moggiesinternational.com', 'key' => 'a-test-key']);
+        $brand->websites()->create(['name' => 'moggies.in', 'short_name' => 'moggies.in', 'address' => 'https://moggies.in']);
+
+        $this->artisan('smm:doctor')
+            ->expectsOutputToContain('OK    Website .com: key saved')
+            ->expectsOutputToContain('WARN  Website moggies.in: no key yet (open Websites in the app; nothing is sent to it until then)')
+            ->doesntExpectOutputToContain('a-test-key')
+            ->assertExitCode(0);
+    }
 }

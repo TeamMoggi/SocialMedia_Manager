@@ -9,6 +9,7 @@ use App\Enums\TargetState;
 use App\Models\MediaItem;
 use App\Models\PostTarget;
 use App\Models\Setting;
+use App\Models\Website;
 use App\Support\PublishGuard;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
@@ -39,6 +40,7 @@ class DoctorCommand extends Command
         $this->checkWakeTimers();
         $this->checkBackupPassword();
         $this->checkLibrary();
+        $this->checkWebsites();
 
         foreach ($this->results as [$level, $message]) {
             $this->line(str_pad($level, 6).$message);
@@ -62,6 +64,20 @@ class DoctorCommand extends Command
                         ? $this->add('OK', "Library folder found: {$source} (".MediaItem::where('brand_id', $brand->id)->whereNull('missing_since')->count().' files known)')
                         : $this->add('WARN', "Library folder not found: {$source} (no new photos or videos are found until it is back)");
                 }
+            }
+        } catch (Throwable) {
+            // The database is not ready; the database check above already says so.
+        }
+    }
+
+    /** Website posts (SM-012): each site needs its key from WordPress before anything is sent to it. Never prints the key. */
+    private function checkWebsites(): void
+    {
+        try {
+            foreach (Website::query()->orderBy('brand_id')->orderBy('id')->get() as $site) {
+                $site->hasKey()
+                    ? $this->add('OK', "Website {$site->short_name}: key saved")
+                    : $this->add('WARN', "Website {$site->short_name}: no key yet (open Websites in the app; nothing is sent to it until then)");
             }
         } catch (Throwable) {
             // The database is not ready; the database check above already says so.

@@ -4,6 +4,32 @@ Newest entry first. Ids SM-001, SM-002, ... Each entry says what changed, why, h
 
 ---
 
+## SM-012 — Website posts (6 Dec 2026)
+
+**Tracker:** #47 to #51 (pick Instagram and Facebook posts for moggiesinternational.com and moggies.in, send them, take them off, keep them right). Website side: Website Tracker WEB-144 (receiver, site plugin 1.66.0) and moggies.in MI-055 (receiver, site plugin 0.20.0), both live. Design: `docs/superpowers/specs/2026-12-06-sm-012-website-posts-design.md`. Plan: `docs/superpowers/plans/2026-12-06-sm-012-website-posts.md`, approved by you on 6 Dec 2026 (built Native). Decisions: `docs/superpowers/plans/2026-12-06-sm-012-decisions.md`.
+
+**What changed**
+- **Websites page** (left menu): each site's name, short name, address and key (stored encrypted, never shown again), with **Test**. Real addresses must be https; plain http is allowed only for the local copies `moggies.local` and `moggies.inadmin`. The two Moggies sites are added by the database update.
+- **Website posts page** (left menu): every live Instagram and Facebook post of the brand (read from Meta), one tick column per site, the state per site ("On .com ✓ · moggies.in waiting"), filters, **Website details** (website caption, picture description, AI tick), **Refresh from Meta** and **Send now**. A Facebook copy of an Instagram post is shown once, as the Instagram post. A note appears when a site has more than 30 ticks (the site keeps the newest 30).
+- **Posts:** a **Show on website** section when writing a post and a **Show on website** button on a saved post. The post goes to the sites once it is live. These fields are not in the approval fingerprint.
+- **Sending** (`smm:websites:send`): signed requests (HMAC-SHA256, 5-minute window) to each site's `/moggies/v1/social-posts`. The picture is cut to a 600-pixel square WebP under 400 KB. The caption has hashtags removed and is at most 600 characters.
+  - While a site holds fewer than 3 app posts it is in **switch-over**: every wanted picture is prepared first and all are sent in one pass, so the home page changes once.
+  - Failures retry after 1, 5 and 15 minutes, then in the daily run. A refused key waits until the key is saved again. One bell message per failure.
+  - Unticked posts are taken off (DELETE, with a POST fallback for hosts that block DELETE). A post deleted on Instagram or Facebook is taken off by itself.
+  - In a copy outside the App folder nothing goes to a real site (the publish guard), only to the local copies.
+- **Runs:** 09:00 daily run reads posts from Meta, then sends and compares with what each site holds; while the app is open, a send runs within a minute when there is work.
+- **Import of today's hand-made lists** (`smm:websites:import-picks docs/website-picks-2026-11-22.json`): 6 posts, 3 on .com and 4 on moggies.in (the Doha Reel on both). These are the lists as merged today, after the posts you took off after 22 Nov. The Doha Reel gets the .com caption on both sites (one website caption per post); moggies.in's card wording for it changes at the switch unless you edit it in Website details before Send.
+- **smm:doctor** prints one line per site: "key saved" or "no key yet".
+
+**Checks**
+- 89 new tests across 11 tasks; full suite 497: 490 pass. 6 failures existed before this work and depend on today's date (Calendar ×3, Composer, Publisher, PublishingReviewFixes Facebook lost connection); they are left for a separate fix. 1 pop-up timing test failed once under load and passes on its own.
+- **Dev, 7 Dec 2026, on DevData:** migrate and seed added both sites; Refresh from Meta read 47 Instagram and 4 Facebook posts; the import matched all 6 entries (7 picks) and a second run changed nothing; Send with no keys sent nothing ("2 site(s) without a key"); smm:doctor shows "no key yet" for both.
+- Not yet: the send to the local `moggies.local` (needs Local started by you); `moggies.inadmin` is skipped because its local copy is on another branch without MI-055.
+
+**Where:** branch `feat/sm-012-website-posts`. Dev: built. App: not yet. After the merge: update App, save both keys and press Test, Refresh from Meta, import the picks, Send now, then Claude checks both live home pages.
+
+---
+
 ## SM-011 — Connect the LinkedIn company page (26 Nov 2026)
 
 **Tracker:** #19 (connect the LinkedIn company page), after #10 (LinkedIn approved app 265142813 for the Community Management API, Development tier, on 25 Nov 2026). Design: `docs/superpowers/specs/2026-11-26-sm-011-linkedin-connect-design.md`. Plan: `docs/superpowers/plans/2026-11-26-sm-011-linkedin-connect.md`, both approved by you on 26 Nov 2026 (built Native). Built on its own branch from main, so the publisher work (SM-010) is untouched.
