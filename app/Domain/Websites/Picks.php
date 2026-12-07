@@ -4,6 +4,7 @@ namespace App\Domain\Websites;
 
 use App\Enums\Network;
 use App\Enums\PickState;
+use App\Enums\TargetState;
 use App\Models\Activity;
 use App\Models\Brand;
 use App\Models\NetworkPost;
@@ -125,10 +126,17 @@ final class Picks
     /** The live row a website shows for an app post: its Instagram row, else its Facebook row. */
     public static function liveRow(Post $post): ?NetworkPost
     {
-        return NetworkPost::query()->listed()
-            ->whereIn('post_target_id', $post->targets()->select('id'))
-            ->orderByRaw('case when network = ? then 0 else 1 end', [Network::Instagram->value])
-            ->first();
+        $rows = NetworkPost::query()->listed()->whereIn('post_target_id', $post->targets()->select('id'))->get();
+        $instagram = $rows->firstWhere('network', Network::Instagram);
+        if ($instagram !== null) {
+            return $instagram;
+        }
+        // Facebook often publishes first (it posts its own scheduled copy). While the Instagram version may still
+        // go out, wait for it, so the site gets the ig- id and never a Facebook copy that is hidden later.
+        $instagramPending = $post->targets()->where('network', Network::Instagram)
+            ->whereNotIn('state', [TargetState::Failed, TargetState::Missed])->exists();
+
+        return $instagramPending ? null : $rows->firstWhere('network', Network::FacebookPage);
     }
 
     private static function apply(WebsitePick $pick, bool $wanted): void

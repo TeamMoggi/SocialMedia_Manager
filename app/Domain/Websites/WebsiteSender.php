@@ -24,6 +24,9 @@ use Throwable;
  */
 final class WebsiteSender
 {
+    /** How long the open app keeps looking for a just-published post that Meta has not returned yet. */
+    public const WAIT_FOR_META_MINUTES = 60;
+
     private CarbonImmutable $now;
 
     private bool $daily = false;
@@ -93,11 +96,16 @@ final class WebsiteSender
                 return true;
             }
         }
-        // A tick on a post that has gone live but whose live row is not read yet.
+        // A tick on a post that went live in the last hour but whose live row is not read yet. After an hour
+        // (Meta may never return it) the daily run keeps trying, so the open app does not start a send every minute.
         $waitingPosts = (clone $picks)->where('wanted', true)->whereNotNull('post_id')->whereNull('network_post_id')->pluck('post_id');
+        $since = $now->subMinutes(self::WAIT_FOR_META_MINUTES);
 
         return Post::query()->whereIn('id', $waitingPosts)
-            ->whereHas('targets', fn ($q) => $q->where('state', TargetState::Published))->exists();
+            ->whereHas('targets', fn ($q) => $q->where('state', TargetState::Published)->where(fn ($q) => $q
+                ->where('published_at', '>=', $since)
+                ->orWhere(fn ($q) => $q->whereNull('published_at')->where('updated_at', '>=', $since))))
+            ->exists();
     }
 
     private function readJustPublished(Brand $brand): void

@@ -43,7 +43,10 @@ final class SiteClient
     {
         $json = $this->call($site, 'GET', self::ROUTE);
 
-        return array_values(array_map('strval', (array) ($json['posts'] ?? [])));
+        // The receivers answer posts: [{id, date, link}, ...]; a plain id is accepted too.
+        $ids = array_map(fn (mixed $p): string => is_array($p) ? (string) ($p['id'] ?? '') : (is_scalar($p) ? (string) $p : ''), (array) ($json['posts'] ?? []));
+
+        return array_values(array_filter($ids, fn (string $id): bool => $id !== ''));
     }
 
     /** Adds or replaces one post on the site. */

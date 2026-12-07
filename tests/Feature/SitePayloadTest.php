@@ -48,6 +48,21 @@ class SitePayloadTest extends TestCase
         $this->assertMatchesRegularExpression('/(golden|raisins)…$/', $caption);
     }
 
+    /** The receivers count the limits in bytes (strlen), so emoji, curly quotes and Hindi must fit in bytes. */
+    public function test_caption_and_alt_fit_the_receiver_byte_limits(): void
+    {
+        $caption = trim(str_repeat('Raisins 🍇 shipped “fresh” to Doha ₹ निर्यात ', 40));
+        $post = $this->row(['caption' => $caption, 'alt' => str_repeat('Cartons “on” pallets 🍇 ', 30)]);
+
+        $this->assertLessThanOrEqual(600, strlen(SitePayload::caption($post)));
+        $this->assertStringEndsWith('…', SitePayload::caption($post));
+        $this->assertLessThanOrEqual(250, strlen(SitePayload::alt($post)));
+        $this->assertTrue(mb_check_encoding(SitePayload::caption($post), 'UTF-8'));
+
+        $ascii = $this->row(['external_id' => '1790', 'caption' => str_repeat('x', 900)]);
+        $this->assertLessThanOrEqual(600, strlen(SitePayload::caption($ascii)));
+    }
+
     public function test_hashtag_only_caption_falls_back(): void
     {
         $this->assertSame('Moggies International on Instagram', SitePayload::caption($this->row(['caption' => '#raisins #export'])));

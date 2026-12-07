@@ -73,15 +73,19 @@ final class SitePayload
         return $post->network === Network::Instagram ? 'Instagram' : 'Facebook';
     }
 
+    /**
+     * Cuts to at most $max BYTES (the receivers count with strlen), on a word where one is near, with "…".
+     * mb_strcut never splits a character.
+     */
     private static function cut(string $text, int $max): string
     {
-        if (mb_strlen($text) <= $max) {
+        if (strlen($text) <= $max) {
             return $text;
         }
-        $part = mb_substr($text, 0, $max - 1);
-        $space = mb_strrpos($part, ' ');
+        $part = mb_strcut($text, 0, $max - strlen('…'), 'UTF-8');
+        $space = strrpos($part, ' ');
         if ($space !== false && $space > $max / 2) {
-            $part = mb_substr($part, 0, $space);
+            $part = substr($part, 0, $space);
         }
 
         return rtrim($part, " ,;:-").'…';

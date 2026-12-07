@@ -93,7 +93,10 @@ final class StandInSite
         }
 
         if ($signedAs === 'GET') {
-            return Http::response(['ok' => true, 'posts' => array_keys($this->held)]);
+            // As the receivers' list_posts(): objects with id, date and link.
+            $posts = array_map(fn (array $p): array => ['id' => (string) $p['id'], 'date' => $p['date'] ?? '', 'link' => $p['link'] ?? ''], array_values($this->held));
+
+            return Http::response(['ok' => true, 'posts' => $posts]);
         }
         if ($signedAs === 'DELETE') {
             $id = basename($route);
@@ -103,6 +106,13 @@ final class StandInSite
             return Http::response(['ok' => true, 'id' => $id, 'removed' => $found]);
         }
         $body = json_decode($request->body(), true);
+        // As the receivers' validate(): caption and alt limits are counted in bytes (strlen).
+        if (! is_string($body['caption'] ?? null) || $body['caption'] === '' || strlen($body['caption']) > 600) {
+            return Http::response(['code' => 'moggies_invalid', 'message' => 'caption: 1 to 600 characters, plain text.', 'data' => ['status' => 400]], 400);
+        }
+        if (! is_string($body['alt'] ?? null) || $body['alt'] === '' || strlen($body['alt']) > 250) {
+            return Http::response(['code' => 'moggies_invalid', 'message' => 'alt: 1 to 250 characters, plain text.', 'data' => ['status' => 400]], 400);
+        }
         $this->held[$body['id']] = $body;
 
         return Http::response(['ok' => true, 'id' => $body['id'], 'held' => count($this->held)]);

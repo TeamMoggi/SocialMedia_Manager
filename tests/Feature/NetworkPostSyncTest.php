@@ -221,6 +221,19 @@ class NetworkPostSyncTest extends TestCase
         $this->assertNull(NetworkPost::where('external_id', '2')->value('gone_at'));
     }
 
+    /** An empty read (another account connected, a Meta hiccup) must not take every post off both sites. */
+    public function test_empty_read_marks_nothing_gone(): void
+    {
+        $this->fakeMeta([[$this->ig('1'), $this->ig('2')]]);
+        $this->sync()->syncBrand($this->brand);
+
+        $this->fakeMeta([[]]);
+        $result = $this->sync()->syncBrand($this->brand);
+
+        $this->assertSame(0, $result['gone']);
+        $this->assertSame(0, NetworkPost::whereNotNull('gone_at')->count());
+    }
+
     public function test_sync_one_reads_a_just_published_app_post(): void
     {
         $post = $this->appPost();

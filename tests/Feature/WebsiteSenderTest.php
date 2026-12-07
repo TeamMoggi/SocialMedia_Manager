@@ -339,6 +339,19 @@ class WebsiteSenderTest extends TestCase
         $this->assertArrayHasKey('ig-901', $this->stand->held());
     }
 
+    /** A post Meta does not return (yet) must not start a send every minute for ever: one hour, then the daily run. */
+    public function test_waiting_for_a_live_row_is_work_for_one_hour_only(): void
+    {
+        $post = Post::create(['brand_id' => $this->brand->id, 'caption' => 'Raisins', 'state' => PostState::Approved]);
+        Picks::setForPost($post, [$this->site->id], 'owner');
+        $published = CarbonImmutable::now()->subMinutes(10);
+        PostTarget::create(['post_id' => $post->id, 'network' => Network::Instagram, 'type' => PostType::InstagramPhoto,
+            'state' => TargetState::Published, 'external_id' => '902', 'permalink' => 'https://www.instagram.com/p/C902/', 'published_at' => $published]);
+
+        $this->assertTrue(WebsiteSender::hasWork($published->addMinutes(30)));
+        $this->assertFalse(WebsiteSender::hasWork($published->addMinutes(61)));
+    }
+
     public function test_has_work_is_false_when_all_settled(): void
     {
         $this->assertFalse(WebsiteSender::hasWork());

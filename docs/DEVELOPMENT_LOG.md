@@ -22,7 +22,14 @@ Newest entry first. Ids SM-001, SM-002, ... Each entry says what changed, why, h
 - **smm:doctor** prints one line per site: "key saved" or "no key yet".
 
 **Checks**
-- 89 new tests across 11 tasks; full suite 497: 490 pass. 6 failures existed before this work and depend on today's date (Calendar ×3, Composer, Publisher, PublishingReviewFixes Facebook lost connection); they are left for a separate fix. 1 pop-up timing test failed once under load and passes on its own.
+- 94 new tests across 11 tasks and the review fixes; full suite 501: 495 pass. 6 failures existed before this work and depend on today's date (Calendar ×3, Composer, Publisher, PublishingReviewFixes Facebook lost connection); they are left for a separate fix. 1 pop-up timing test failed once under load and passes on its own.
+- **Independent review of the whole branch** (a fresh reviewer, 7 Dec): 1 critical and 4 important issues, plus one minor one treated as important. 5 are fixed, each with a test that failed first:
+  - the app now reads the sites' list of posts in the form the receivers send it (the Test button and the daily compare would have stopped once a site held a post);
+  - caption and picture description limits are counted in bytes, as the receivers count them (emoji, ₹ and Hindi would have been refused);
+  - a post on both networks waits for its Instagram version, even when Facebook publishes first;
+  - a post Meta does not return keeps the open app busy for at most an hour, then the daily run tries again;
+  - an empty read from Meta no longer marks every post gone.
+  - The rest are left for later (see the decisions file).
 - **Dev, 7 Dec 2026, on DevData:** migrate and seed added both sites; Refresh from Meta read 47 Instagram and 4 Facebook posts; the import matched all 6 entries (7 picks) and a second run changed nothing; Send with no keys sent nothing ("2 site(s) without a key"); smm:doctor shows "no key yet" for both.
 - Not yet: the send to the local `moggies.local` (needs Local started by you); `moggies.inadmin` is skipped because its local copy is on another branch without MI-055.
 

@@ -46,6 +46,11 @@ final class NetworkPostSync
                 $row = $this->store($brand, $network, $item, $result);
                 $seen[] = $row->id;
             }
+            // An empty read (another account connected, a Meta hiccup) never marks posts gone: that would take
+            // every post off the websites at once. A post really deleted is still caught at the next normal read.
+            if ($seen === []) {
+                continue;
+            }
             $result['gone'] += NetworkPost::query()
                 ->where('brand_id', $brand->id)->where('network', $network)
                 ->whereNull('gone_at')->whereNotIn('id', $seen)

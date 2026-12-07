@@ -151,6 +151,24 @@ class PicksTest extends TestCase
         $this->assertSame('moggies.in waiting', Picks::stateLine($post->fresh()));
     }
 
+    /** Facebook can publish first (it publishes its own scheduled copy); the pick waits for the Instagram row. */
+    public function test_facebook_published_first_waits_for_instagram(): void
+    {
+        $post = $this->appPost();
+        Picks::setForPost($post, [$this->site('.com')->id], 'owner');
+        $ig = $this->target($post, Network::Instagram, '1');
+        $ig->update(['state' => TargetState::Queued]);
+        $fb = $this->row(['network' => Network::FacebookPage, 'external_id' => '15_1', 'post_target_id' => $this->target($post, Network::FacebookPage, '15_1')->id]);
+
+        $this->assertNull(Picks::liveRow($post));
+        $this->assertSame(0, Picks::adopt($this->brand));
+
+        // Instagram failed for good: the Facebook row is the live row after all.
+        $ig->update(['state' => TargetState::Failed]);
+        $this->assertSame($fb->id, Picks::liveRow($post->fresh())?->id);
+        $this->assertSame(2, Picks::adopt($this->brand));
+    }
+
     public function test_adopt_keeps_website_details_already_on_the_row(): void
     {
         $post = $this->appPost();
