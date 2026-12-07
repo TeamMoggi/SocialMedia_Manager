@@ -81,12 +81,16 @@ class SitePayloadTest extends TestCase
         $this->assertSame('Facebook', SitePayload::body($this->row(['network' => Network::FacebookPage, 'external_id' => '1_2']), 'x')['network']);
     }
 
-    public function test_fingerprint_ignores_picture_query_but_sees_caption_change(): void
+    public function test_fingerprint_ignores_picture_link_but_sees_caption_change(): void
     {
         $row = $this->row();
         $before = SitePayload::fingerprint($row);
 
         $row->picture_url = 'https://cdn.example/1.jpg?oh=2';
+        $this->assertSame($before, SitePayload::fingerprint($row));
+
+        // Meta's picture links change between reads (new CDN path); a published post's picture does not.
+        $row->picture_url = 'https://scontent-other.cdninstagram.com/v/t51/999_n.jpg?stp=x';
         $this->assertSame($before, SitePayload::fingerprint($row));
 
         $row->website_caption = 'Different';

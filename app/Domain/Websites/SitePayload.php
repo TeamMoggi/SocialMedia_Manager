@@ -51,13 +51,15 @@ final class SitePayload
         ];
     }
 
-    /** Changes whenever what the site shows would change; the picture link's expiring query is left out. */
+    /**
+     * Changes whenever what the site shows would change. The picture link is left out: Meta gives a new link on
+     * every read, while a published post's picture stays the same.
+     */
     public static function fingerprint(NetworkPost $post): string
     {
         return hash('sha256', implode('|', [
             $post->siteId(), self::networkName($post), $post->isReel() ? '1' : '0', (string) $post->permalink,
             self::date($post), self::caption($post), self::alt($post), $post->ai ? '1' : '0',
-            (string) parse_url((string) $post->picture_url, PHP_URL_PATH),
         ]));
     }
 
