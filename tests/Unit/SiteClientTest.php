@@ -118,9 +118,15 @@ class SiteClientTest extends TestCase
 
     public function test_live_mode_allows_every_host(): void
     {
+        $this->assertTrue((new SiteClient('live'))->allowed($this->site('https://moggies.in', 'moggies.in')));
+    }
+
+    public function test_live_setting_outside_the_app_folder_stays_dry_run(): void
+    {
         config(['smm.publish_mode' => 'live']);
 
-        $this->assertTrue(SiteClient::make()->allowed($this->site('https://moggies.in', 'moggies.in')));
+        // The tests run from the Dev folder, so the publish guard keeps this copy in dry run.
+        $this->assertFalse(SiteClient::make()->allowed($this->site('https://moggies.in', 'moggies.in')));
     }
 
     public function test_offline_is_transient(): void

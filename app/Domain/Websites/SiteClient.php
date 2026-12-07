@@ -3,6 +3,7 @@
 namespace App\Domain\Websites;
 
 use App\Models\Website;
+use App\Support\PublishGuard;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
@@ -17,9 +18,12 @@ final class SiteClient
 {
     public const ROUTE = '/moggies/v1/social-posts';
 
+    /** @param string $mode 'live' or 'dry-run' (make() applies the publish guard: live only in the App folder) */
+    public function __construct(private readonly string $mode = 'dry-run') {}
+
     public static function make(): self
     {
-        return new self;
+        return new self(PublishGuard::effectiveMode((string) config('smm.publish_mode'), base_path()));
     }
 
     public static function signature(#[\SensitiveParameter] string $key, string $ts, string $method, string $route, string $body): string
@@ -30,7 +34,7 @@ final class SiteClient
     /** True when this copy may send posts to (or take posts off) the site. */
     public function allowed(Website $site): bool
     {
-        return config('smm.publish_mode') === 'live'
+        return $this->mode === 'live'
             || in_array($site->host(), (array) config('smm.websites.dry_run_hosts'), true);
     }
 
