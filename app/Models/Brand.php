@@ -68,6 +68,12 @@ class Brand extends Model
         return $this->hasMany(MediaItem::class);
     }
 
+    /** The brand's live Instagram and Facebook posts (Website posts, SM-012). */
+    public function networkPosts(): HasMany
+    {
+        return $this->hasMany(NetworkPost::class);
+    }
+
     public function posts(): HasMany
     {
         return $this->hasMany(Post::class);
@@ -76,6 +82,11 @@ class Brand extends Model
     public function connectedAccounts(): HasMany
     {
         return $this->hasMany(ConnectedAccount::class);
+    }
+
+    public function websites(): HasMany
+    {
+        return $this->hasMany(Website::class);
     }
 
     public function users(): BelongsToMany

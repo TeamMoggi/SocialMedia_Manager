@@ -3,6 +3,8 @@
 namespace App\Console\Commands;
 
 use App\Domain\System\IdleWatch;
+use App\Domain\Websites\WebsiteSender;
+use Throwable;
 use Illuminate\Console\Command;
 use Symfony\Component\Process\PhpExecutableFinder;
 use Symfony\Component\Process\Process;
@@ -42,6 +44,8 @@ class ServeCommand extends Command
 
         $publisher = null;
         $publisherStarted = 0;
+        $websites = null;
+        $websitesStarted = 0;
         while ($server->isRunning()) {
             sleep(15);
             clearstatcache();
@@ -51,12 +55,21 @@ class ServeCommand extends Command
                 $publisher->start();
                 $publisherStarted = time();
             }
+            // Picked posts go to the websites from here too, only when there is something to do (SM-012).
+            if (self::shouldStartWebsites(self::websitesHaveWork(), $websites !== null && $websites->isRunning(), $websitesStarted, time())) {
+                $websites = new Process([$php, 'artisan', 'smm:websites:send', '--no-interaction'], base_path(), null, null, 3600);
+                $websites->start();
+                $websitesStarted = time();
+            }
             $last = @filemtime(IdleWatch::activityFile()) ?: time();
             if (IdleWatch::shouldStop($last, time(), $idle)) {
                 $this->info('Not used for '.$idle.' minutes: stopping.');
                 // A publish pass still working (for example a video being prepared) is allowed to finish.
                 if ($publisher !== null && $publisher->isRunning()) {
                     $publisher->wait();
+                }
+                if ($websites !== null && $websites->isRunning()) {
+                    $websites->wait();
                 }
                 $server->stop(5);
                 break;
@@ -65,5 +78,21 @@ class ServeCommand extends Command
         fclose($log);
 
         return self::SUCCESS;
+    }
+
+    /** A website pass starts when there is work, none is running, and a minute has passed since the last one. */
+    public static function shouldStartWebsites(bool $hasWork, bool $running, int $lastStart, int $now): bool
+    {
+        return $hasWork && ! $running && $now - $lastStart >= 60;
+    }
+
+    private static function websitesHaveWork(): bool
+    {
+        try {
+            return WebsiteSender::hasWork();
+        } catch (Throwable) {
+            // A database hiccup must never stop the app; the daily run catches up.
+            return false;
+        }
     }
 }

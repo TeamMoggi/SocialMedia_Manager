@@ -13,7 +13,12 @@ use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
+use App\Domain\Websites\Picks;
+use App\Models\WebsitePick;
 use Filament\Forms\Components\CheckboxList;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Icons\Heroicon;
@@ -128,10 +133,62 @@ class EditPost extends EditRecord
                     $this->getRecord()->refresh();
                     Notification::make()->title('Approval withdrawn')->success()->send();
                 }),
+            Action::make('showOnWebsite')
+                ->label('Show on website')
+                ->icon(Heroicon::OutlinedGlobeAlt)
+                ->color('gray')
+                ->modalHeading('Show on website')
+                ->modalDescription('Pick the websites for this post. It goes there once it is live (the site needs its link). These details are not part of the post, so its approval stays as it is.')
+                ->fillForm(fn (): array => $this->websiteFormData())
+                ->schema(fn (): array => [
+                    CheckboxList::make('websites')
+                        ->label('Websites')
+                        ->options(fn (): array => $this->post()->brand->websites()->orderBy('id')->pluck('name', 'id')->all()),
+                    Textarea::make('website_caption')->label('Website caption (empty = the post caption without hashtags)')->rows(3)->maxLength(600),
+                    TextInput::make('website_alt')->label('Picture description (empty = a standard one)')->maxLength(250),
+                    Toggle::make('website_ai')->label('Picture made with AI and shows a person'),
+                ])
+                ->action(function (array $data): void {
+                    $post = $this->post();
+                    $ids = array_map('intval', (array) ($data['websites'] ?? []));
+                    $row = Picks::liveRow($post);
+                    if ($row !== null) {
+                        foreach ($post->brand->websites as $site) {
+                            $current = (bool) $row->picks()->where('website_id', $site->id)->value('wanted');
+                            if ($current !== in_array($site->id, $ids, true)) {
+                                Picks::set($row, $site, ! $current, $this->who());
+                            }
+                        }
+                        Picks::details($row, $data['website_caption'] ?? null, $data['website_alt'] ?? null, (bool) ($data['website_ai'] ?? false), $this->who());
+                    } else {
+                        Picks::setForPost($post, $ids, $this->who());
+                        $post->update([
+                            'website_caption' => filled($data['website_caption'] ?? null) ? trim($data['website_caption']) : null,
+                            'website_alt' => filled($data['website_alt'] ?? null) ? trim($data['website_alt']) : null,
+                            'website_ai' => (bool) ($data['website_ai'] ?? false),
+                        ]);
+                    }
+                    $this->getRecord()->refresh();
+                    Notification::make()->title('Website choice saved')->body(Picks::stateLine($post->fresh()))->success()->send();
+                }),
             DeleteAction::make()
                 ->before(function (Post $record): void {
                     Activity::record($record->brand, null, 'post deleted', ['caption' => Str::limit((string) $record->caption, 80)], $this->who());
                 }),
+        ];
+    }
+
+    private function websiteFormData(): array
+    {
+        $post = $this->post();
+        $row = Picks::liveRow($post);
+        $picks = $row !== null ? $row->picks() : WebsitePick::query()->where('post_id', $post->id);
+
+        return [
+            'websites' => $picks->where('wanted', true)->pluck('website_id')->all(),
+            'website_caption' => $row !== null ? $row->website_caption : $post->website_caption,
+            'website_alt' => $row !== null ? $row->alt : $post->website_alt,
+            'website_ai' => (bool) ($row !== null ? $row->ai : $post->website_ai),
         ];
     }
 

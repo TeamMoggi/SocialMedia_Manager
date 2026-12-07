@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Models\Brand;
 use App\Models\User;
+use App\Models\Website;
 use Illuminate\Database\Seeder;
 
 class BrandSeeder extends Seeder
@@ -18,5 +19,10 @@ class BrandSeeder extends Seeder
             ['name' => 'Moggies International'],
         );
         $brand->users()->syncWithoutDetaching([User::localOwner()->id]);
+
+        // Its two websites, without keys (SM-012); the owner pastes each site's key on the Websites page.
+        foreach (Website::MOGGIES as $site) {
+            $brand->websites()->firstOrCreate(['short_name' => $site['short_name']], $site);
+        }
     }
 }

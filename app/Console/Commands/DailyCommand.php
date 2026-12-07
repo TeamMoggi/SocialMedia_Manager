@@ -3,6 +3,9 @@
 namespace App\Console\Commands;
 
 use App\Domain\Relay\RelayFolder;
+use App\Domain\Websites\NetworkPostSync;
+use App\Enums\Network;
+use App\Models\Brand;
 use Illuminate\Console\Command;
 use Throwable;
 
@@ -30,7 +33,18 @@ class DailyCommand extends Command
         });
         // Posts that are due, handed to Facebook once inside its window, and the wake-up tasks (SM-010).
         $this->job('Publisher', fn () => $this->call('smm:publish-due'));
+        // The live Instagram and Facebook posts, for picking posts for the websites (SM-012).
+        $this->job('Website posts: read from Meta', function (): void {
+            $sync = $this->laravel->bound(NetworkPostSync::class) ? $this->laravel->make(NetworkPostSync::class) : NetworkPostSync::make();
+            $brands = Brand::query()->whereHas('connectedAccounts', fn ($q) => $q->whereIn('network', [Network::Instagram, Network::FacebookPage]))->get();
+            foreach ($brands as $brand) {
+                $result = $sync->syncBrand($brand);
+                $this->line("Website posts read from Meta: {$result['new']} new, {$result['updated']} updated, {$result['gone']} gone ({$brand->name}).");
+            }
+        });
         $this->job('Account check', fn () => $this->call('smm:check-accounts'));
+        // Picked posts to the websites, unpicked ones off, and a compare with what each site holds (SM-012).
+        $this->job('Website posts: send', fn () => $this->call('smm:websites:send', ['--compare' => true]));
         // New, changed and missing files in Markting Social Media (read only, SM-009).
         $this->job('Library scan', fn () => $this->call('smm:media:scan'));
         // A backup problem (for example no password yet) is shown on the Backups page; the other jobs go on.
