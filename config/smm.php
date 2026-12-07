@@ -92,5 +92,18 @@ return [
         'state_minutes' => 10,
     ],
 
+    // Website posts (SM-012): the sites' signed receivers (WEB-144 on the .com, MI-055 on moggies.in).
+    'websites' => [
+        // In the test copy (dry run) posts go only to these local WordPress copies; Test (a read) works everywhere.
+        'dry_run_hosts' => ['moggies.local', 'moggies.inadmin'],
+        'picture_px' => 600,
+        'max_bytes' => 409600,
+        // The receivers switch from their hand-made list after this many posts from the app.
+        'switch_at' => 3,
+        // The receivers keep only the newest this many posts.
+        'keep' => 30,
+        'retry_minutes' => [1, 5, 15],
+    ],
+
     'required_extensions' => ['curl', 'fileinfo', 'ftp', 'gd', 'intl', 'mbstring', 'openssl', 'pdo_sqlite', 'sqlite3', 'sodium', 'zip'],
 ];

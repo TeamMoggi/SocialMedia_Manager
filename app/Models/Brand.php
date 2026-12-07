@@ -78,6 +78,11 @@ class Brand extends Model
         return $this->hasMany(ConnectedAccount::class);
     }
 
+    public function websites(): HasMany
+    {
+        return $this->hasMany(Website::class);
+    }
+
     public function users(): BelongsToMany
     {
         return $this->belongsToMany(User::class)->withTimestamps();

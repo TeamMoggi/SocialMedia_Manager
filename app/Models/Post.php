@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\File;
  */
 class Post extends Model
 {
-    protected $fillable = ['brand_id', 'caption', 'state', 'scheduled_at', 'approved_at', 'approved_by', 'checklist', 'approved_fingerprint'];
+    protected $fillable = ['brand_id', 'caption', 'state', 'scheduled_at', 'approved_at', 'approved_by', 'checklist', 'approved_fingerprint', 'website_caption', 'website_alt', 'website_ai'];
 
     protected $attributes = ['state' => 'draft'];
 
@@ -28,6 +28,7 @@ class Post extends Model
             'scheduled_at' => 'immutable_datetime',
             'approved_at' => 'immutable_datetime',
             'checklist' => 'array',
+            'website_ai' => 'boolean',
         ];
     }
 
