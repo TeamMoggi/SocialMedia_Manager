@@ -4,6 +4,24 @@ Newest entry first. Ids SM-001, SM-002, ... Each entry says what changed, why, h
 
 ---
 
+## Fix to SM-010 — Facebook takes scheduled posts at most about 30 days ahead (7 Dec 2026)
+
+**What was found:** in App, the Facebook copies of the posts for Mon 4 Jan and Wed 6 Jan 2027 (12:30 India time) stopped as "failed" with Meta's answer "(#100) The specified scheduled publish time is invalid." The app hands a Facebook post over as soon as it is at most `facebook_max_days` ahead, and that was 75 (from Meta's page, read 26 Nov). The daily run of 5 Dec tried them 30 days 3 hours ahead and Meta refused; the post for 1 Jan, handed over on 4 Dec 28 days 1 hour ahead, was accepted. A refusal counts as permanent, so the app never tried them again. Instagram was not affected (it is sent at the time).
+
+**What changed**
+- `config/smm.php`: `facebook_max_days` 75 → **28**, which stays inside what Facebook accepted. A post further ahead waits; the daily run hands it over once it is 28 days ahead or closer. The same value decides whether a changed time is passed to Facebook (`TargetCleanup`).
+- The comment in `FacebookSender` and the How-to-use guide's timing line say the same.
+
+**Checks**
+- `TargetPlannerTest`: the 75-day test now checks 28 days, and a new test replays the real case (refused on 5 Dec 04:17 UTC for 4 Jan 07:00 UTC: now waits; handed over from 7 Dec 07:00 UTC). Both failed before the change.
+- Full suite: 403 of 409 pass. The other 6 (CalendarTest ×3, ComposerTest ×1, PublisherTest ×1, PublishingReviewFixesTest ×1) fail the same way on `main` without this change: their fixed dates are now in the past ("Pick a time in the future"). They are left for a separate fix.
+
+**After the merge:** update App (pull, `php artisan optimize:clear`). Then the two failed Facebook copies need one click each: **Missed posts → New time**, keeping the same time (Mon 4 Jan 12:30 and Wed 6 Jan 12:30). That keeps the approval, sets the Facebook copy back to waiting, and the daily run hands it over once it is 28 days ahead (4 Jan from 8 Dec, 6 Jan from 10 Dec). Facebook deletes the unused temporary photos of the refused tries by itself.
+
+**Where:** branch `fix/facebook-schedule-window` (separate worktree `Dev-FbFix`, because Dev holds SM-012). App: not yet.
+
+---
+
 ## SM-011 — Connect the LinkedIn company page (26 Nov 2026)
 
 **Tracker:** #19 (connect the LinkedIn company page), after #10 (LinkedIn approved app 265142813 for the Community Management API, Development tier, on 25 Nov 2026). Design: `docs/superpowers/specs/2026-11-26-sm-011-linkedin-connect-design.md`. Plan: `docs/superpowers/plans/2026-11-26-sm-011-linkedin-connect.md`, both approved by you on 26 Nov 2026 (built Native). Built on its own branch from main, so the publisher work (SM-010) is untouched.
