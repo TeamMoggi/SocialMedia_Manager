@@ -19,7 +19,8 @@ use Throwable;
 /**
  * Facebook Page sending: hand a post to Facebook with a scheduled time, publish it now, change that time, or take
  * it back. Meta's v27.0 pages (read 26 Nov 2026): /feed takes published=false + scheduled_publish_time +
- * unpublished_content_type=SCHEDULED (10 minutes to 75 days ahead); photos for a post are uploaded to /photos with
+ * unpublished_content_type=SCHEDULED (10 minutes ahead; at most about 30 days ahead in practice, although the page
+ * said 75: see config smm.publishing.facebook_max_days); photos for a post are uploaded to /photos with
  * published=false + temporary=true and joined by attached_media; a scheduled post is changed or deleted through its
  * own id. Nothing is sent unless the graph is live (so Dev can never upload or schedule anything).
  *
