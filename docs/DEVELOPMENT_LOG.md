@@ -4,6 +4,16 @@ Newest entry first. Ids SM-001, SM-002, ... Each entry says what changed, why, h
 
 ---
 
+## Fix — six tests that depended on today's date (7 Dec 2026)
+
+**What changed:** tests only, no app code. Six tests used fixed dates of 3 to 6 December 2026. Once those dates had passed they failed, because the app rightly refuses times in the past and Facebook's checks use the real clock. Each test now sets the clock to the moment it is pretending it is:
+- Calendar ×3 and Composer: the clock is set to 1 Dec 2026, so 4 to 6 Dec is still in the future.
+- Publisher (a changed post's Facebook copy is withdrawn) and the Facebook lost-connection test: the clock is set to each run's time. `FacebookSender` keeps using the real clock on purpose: it is the safety check that never deletes a public post, and it is how a lost post is recognised on the retry.
+
+**Checks:** full suite 502 of 502 pass (the earlier 6 failures are gone). **Where:** branch `fix/date-bound-tests`. App is not affected (tests only).
+
+---
+
 ## SM-012 — Website posts (6 Dec 2026)
 
 **Tracker:** #47 to #51 (pick Instagram and Facebook posts for moggiesinternational.com and moggies.in, send them, take them off, keep them right). Website side: Website Tracker WEB-144 (receiver, site plugin 1.66.0) and moggies.in MI-055 (receiver, site plugin 0.20.0), both live. Design: `docs/superpowers/specs/2026-12-06-sm-012-website-posts-design.md`. Plan: `docs/superpowers/plans/2026-12-06-sm-012-website-posts.md`, approved by you on 6 Dec 2026 (built Native). Decisions: `docs/superpowers/plans/2026-12-06-sm-012-decisions.md`.

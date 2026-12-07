@@ -218,11 +218,14 @@ class PublisherTest extends TestCase
 
     public function test_unapproved_or_changed_post_is_not_sent_and_facebook_copy_is_withdrawn(): void
     {
+        // Withdrawing reads the real clock (Facebook publishes by real time), so the clock is set to each run's time.
+        $this->travelTo($this->at('2026-12-03 06:00:00'));
         $t = $this->approved(PostType::FacebookText, '2026-12-04 06:00:00');
         $this->publisher()->run($this->at('2026-12-03 06:00:00'));
         $this->assertSame(TargetState::HandedToFacebook, $t->fresh()->state);
 
         $t->post->update(['caption' => 'Changed after approval']);
+        $this->travelTo($this->at('2026-12-03 07:00:00'));
         $this->publisher()->run($this->at('2026-12-03 07:00:00'));
 
         $this->assertSame(1, $this->sentTo('DELETE', '/'.self::PAGE.'_77'));
