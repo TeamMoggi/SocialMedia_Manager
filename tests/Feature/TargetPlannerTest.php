@@ -50,12 +50,25 @@ class TargetPlannerTest extends TestCase
         $this->assertSame(Action::HandToFacebook, $this->plan($t, '2026-12-04 05:50:00'));
     }
 
-    public function test_facebook_further_than_75_days_waits_for_the_daily_run(): void
+    public function test_facebook_further_than_28_days_waits_for_the_daily_run(): void
     {
         $t = $this->target(PostType::FacebookText, '2027-03-01 06:00:00');
 
         $this->assertSame(Action::Nothing, $this->plan($t, '2026-12-04 06:00:00'));
-        $this->assertSame(Action::HandToFacebook, $this->plan($t, '2027-01-01 06:00:00'));
+        $this->assertSame(Action::Nothing, $this->plan($t, '2027-01-31 06:00:00'));
+        $this->assertSame(Action::HandToFacebook, $this->plan($t, '2027-02-01 06:00:00'));
+    }
+
+    public function test_facebook_window_matches_what_meta_accepted_and_refused_in_december_2026(): void
+    {
+        // Real App posts: handed over 28 days 1 hour ahead = accepted (4 Dec 05:41 for 1 Jan 07:00 UTC); tried
+        // 30 days 3 hours ahead = refused with "(#100) The specified scheduled publish time is invalid."
+        // (5 Dec 04:17 for 4 Jan 07:00 UTC). The app now stays at or under 28 days.
+        $refused = $this->target(PostType::FacebookPhotos, '2027-01-04 07:00:00');
+
+        $this->assertSame(Action::Nothing, $this->plan($refused, '2026-12-05 04:17:00'));
+        $this->assertSame(Action::Nothing, $this->plan($refused, '2026-12-07 06:59:00'));
+        $this->assertSame(Action::HandToFacebook, $this->plan($refused, '2026-12-07 07:00:00'));
     }
 
     public function test_facebook_closer_than_10_minutes_waits_then_publishes_at_the_time(): void

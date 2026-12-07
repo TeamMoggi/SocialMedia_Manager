@@ -42,7 +42,7 @@ footer{margin-top:40px;color:var(--muted);font-size:13px;border-top:1px solid va
 <header>
   <div class="plate"><img src="assets/moggies-international-logo.png" alt="Moggies International logo"></div>
   <div class="name">Moggies International<small>SocialMedia Manager &middot; How to use</small></div>
-  <div class="meta">Updated 7 December 2026<br>Up to SM-012 (Website posts)</div>
+  <div class="meta">Updated 7 December 2026<br>Up to SM-012 (Website posts), with the Facebook 28-day fix</div>
 </header>
 
 <h1>How to use SocialMedia Manager</h1>
@@ -239,7 +239,7 @@ php artisan smm:doctor</pre>
 <ul>
 <li><code>php artisan smm:publish-due [--now="2026-12-04 06:00:00"]</code>: one pass over everything due (hand-overs, Instagram prepare and publish, retries, next-day catch-up, Missed). Runs from the wake-up tasks, every minute while the app is open (<code>smm:serve</code>), and in <code>smm:daily</code>. A lock file (<code>run\publish.lock</code>) lets only one run work. In Dev it only prints "dry run: would ..." and sends nothing.</li>
 <li><code>scripts\windows\wake-at.ps1 -Times "&lt;ISO times&gt;"</code>: makes one-time tasks <code>\SocialMediaManager\Publish-&lt;yyyyMMddHHmm UTC&gt;</code> (wake to run, Interactive, no administrator prompt) and removes the ones no longer needed; <code>publish.ps1</code> is what they run; <code>notify.ps1</code> shows the Windows pop-up. The app calls <code>wake-at.ps1</code> itself after every approval, time change and publish pass. In Dev it only works with <code>-AllowDev</code>.</li>
-<li>Timing values are in <code>config/smm.php</code> under <code>publishing</code> (15-minute on-time window, retries 1/4/10 minutes, 3 catch-up days, Facebook window 10 minutes to 75 days, Instagram lead 15/30 minutes).</li>
+<li>Timing values are in <code>config/smm.php</code> under <code>publishing</code> (15-minute on-time window, retries 1/4/10 minutes, 3 catch-up days, Facebook window 10 minutes to 28 days (Facebook refuses scheduled posts about 30 days or more ahead, found 5 Dec 2026), Instagram lead 15/30 minutes).</li>
 <li>Before sending anything the publisher checks <code>Approval::stillApproved()</code>; a post that changed is withdrawn, not sent.</li>
 <li><b>Website posts:</b> <code>smm:websites:send [--compare]</code> sends picks and takes unpicked posts off (every minute while the app is open when there is work; <code>--compare</code> in the daily run also checks what each site holds). <code>smm:websites:import-picks docs/website-picks-2026-11-22.json</code> brought in the hand-made lists once (run it after Refresh from Meta; a site with any link not found gets no picks; running it again changes nothing). Signed requests: HMAC-SHA256 of timestamp, method, route and body, 5-minute window; values in <code>config/smm.php</code> under <code>websites</code>.</li>
 </ul>

@@ -67,7 +67,10 @@ return [
         'catch_up_days' => 3,
         'lead_minutes' => ['light' => 15, 'heavy' => 30],
         'facebook_min_minutes' => 10,
-        'facebook_max_days' => 75,
+        // Not 75: on 5 Dec 2026 Meta refused photo posts 30 days 3 hours ahead ("(#100) The specified scheduled
+        // publish time is invalid.") after accepting one 28 days 1 hour ahead, so Facebook's real limit is about
+        // 30 days. 28 stays inside what Facebook accepted; the daily run hands the post over once it is that close.
+        'facebook_max_days' => 28,
     ],
     // Meta's Graph API (Facebook Page and Instagram). v27.0 was the newest version on 19 Nov 2026.
     'meta' => [
