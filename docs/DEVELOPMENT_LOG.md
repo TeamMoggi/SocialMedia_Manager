@@ -19,7 +19,7 @@ Newest entry first. Ids SM-001, SM-002, ... Each entry says what changed, why, h
 
 **Checks:** 85 new tests across 10 tasks and the review fixes; full suite 587 of 587 pass; code style clean on the changed files. **Independent review of the whole branch** (a fresh reviewer, 8 Dec): no critical issues; 3 important ones fixed, each with a test that failed first: a LinkedIn key that has ended now stops the post with a "Reconnect LinkedIn" pop-up and a Missed entry (before, the version waited silently); Hindi hashtags such as #निर्यात are kept whole; a version changed during its upload is uploaded again instead of the old file being used. 8 minor points are left for later (decisions file). In Dev (on DevData, sample post 3 with 3 photos): the LinkedIn section, the character counter, the document title, and the preview card ("3 pages", first 3 photos) show as designed; Dev has no LinkedIn connection, so its check rightly says "connect LinkedIn". The real LinkedIn Test send runs in App after the merge.
 
-**Where:** branch `feat/sm-013-linkedin-posting`. **Waiting for merge.** After the merge: update App, run the LinkedIn Test send in App, then one real LinkedIn post with you (P03's LinkedIn version, Mon 14 Dec).
+**Where:** merged 8 Dec 2026 (pull request #13, main `d182e44`) and **live in App** the same day: App updated (FPDF installed, LinkedIn columns added), `smm:doctor` OK, LinkedIn Test send passed all 7 steps (nothing published). Next: the first real LinkedIn post from the app (P09 frozen packs), then P03 on Mon 14 Dec.
 
 ---
 
