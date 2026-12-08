@@ -9,8 +9,10 @@ use App\Domain\LinkedIn\LittleText;
 use App\Domain\Meta\PublishBlocked;
 use App\Domain\Posts\Approval;
 use App\Domain\Posts\CaptionBuilder;
+use App\Enums\AccountStatus;
 use App\Enums\PostType;
 use App\Enums\TargetState;
+use App\Models\ConnectedAccount;
 use App\Models\PostMedia;
 use App\Models\PostTarget;
 use Carbon\CarbonImmutable;
@@ -51,9 +53,12 @@ final class LinkedInSender
     {
         $this->requireLive();
         $target->loadMissing('post.media');
-        $account = TargetAccount::for($target);
+        $account = $this->account($target);
         $key = (string) $account->access_token;
         $post = $target->post;
+        // Taken before the upload, from the same photos the upload uses (linkedInFingerprint reloads them on $post).
+        $approval = app(Approval::class);
+        $readyFingerprint = $approval->linkedInFingerprint($post);
         if ($account->token_expires_at !== null && $post->scheduled_at !== null && $account->token_expires_at->lessThan($post->scheduled_at)) {
             throw new LinkedInError('The LinkedIn key ends on '.$account->token_expires_at->format('j M Y').', before this post: press Reconnect LinkedIn on the LinkedIn page.');
         }
@@ -70,10 +75,25 @@ final class LinkedInSender
             $this->waitUntilAvailable($asset, $key, $target->type === PostType::LinkedInVideo ? 600 : 180);
         }
 
+        // The owner may have changed the version during the upload: then this upload is not the approved one.
+        if ($readyFingerprint === null || ! hash_equals($readyFingerprint, (string) $approval->linkedInFingerprint($post->fresh()))) {
+            throw new TemporaryFailure('The LinkedIn version changed while it was being uploaded: preparing it again.');
+        }
         $work = $target->fresh()->work ?? [];
         $work['li_asset'] = $asset;
-        $work['li_ready_fp'] = app(Approval::class)->linkedInFingerprint($post->fresh());
+        $work['li_ready_fp'] = $readyFingerprint;
         $target->update(['state' => TargetState::Queued, 'work' => $work, 'last_error' => null]);
+    }
+
+    /** The LinkedIn page's account; a key that ended or was refused stops here with a reconnect message (a pop-up). */
+    private function account(PostTarget $target): ConnectedAccount
+    {
+        $account = TargetAccount::for($target);
+        if (! in_array($account->status, [AccountStatus::Connected, AccountStatus::Expiring], true)) {
+            throw new LinkedInError('LinkedIn is not connected any more (its key ended or was refused): press Reconnect LinkedIn on the LinkedIn page, then use Post now or New time in Missed posts.');
+        }
+
+        return $account;
     }
 
     /** True when the upload made by prepare still belongs to the version as it is now. */
@@ -89,7 +109,7 @@ final class LinkedInSender
     {
         $this->requireLive();
         $target->loadMissing('post.media');
-        $account = TargetAccount::for($target);
+        $account = $this->account($target);
         $key = (string) $account->access_token;
         $author = self::author((string) $account->external_id);
         $work = $target->work ?? [];

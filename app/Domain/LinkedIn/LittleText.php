@@ -12,8 +12,11 @@ final class LittleText
 {
     private const RESERVED = '|{}@[]()<>#\\*_~';
 
-    /** A hashtag: "#" at the start or after whitespace, then a word with at least one letter (so "#5" stays text). */
-    private const HASHTAG = '(?<=^|\s)#((?=[\p{N}_]*\p{L})[\p{L}\p{N}_]+)';
+    /**
+     * A hashtag: "#" at the start or after whitespace, then a word with at least one letter (so "#5" stays text).
+     * Marks (\p{M}) belong to the word: Hindi vowel signs such as the "ि" in "#निर्यात" must not end it.
+     */
+    private const HASHTAG = '(?<=^|\s)#((?=[\p{N}_]*\p{L})[\p{L}\p{M}\p{N}_]+)';
 
     /** Plain text as LinkedIn must receive it: hashtags as templates, every other reserved character escaped. */
     public static function escape(string $plain): string

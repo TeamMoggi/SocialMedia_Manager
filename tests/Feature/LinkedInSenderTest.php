@@ -353,4 +353,23 @@ class LinkedInSenderTest extends TestCase
         $this->assertArrayNotHasKey('li_ready_fp', $target->work);
         $this->assertArrayHasKey('publish_started_at', $target->work);
     }
+
+    public function test_change_during_upload_is_not_marked_ready(): void
+    {
+        $this->statuses = ['PROCESSING', 'AVAILABLE'];
+        $target = $this->target(PostType::LinkedInDocument);
+        $sender = new LinkedInSender(new LinkedInApi('77qh6eszwh69s9', null, 'live'), function (int $s) use ($target): void {
+            // The owner changes the LinkedIn version while LinkedIn is still processing the upload.
+            $target->fresh()->update(['caption' => 'New words while uploading.']);
+        });
+
+        try {
+            $sender->prepare($target);
+            $this->fail('A version changed during the upload must not be marked ready.');
+        } catch (TemporaryFailure $e) {
+            $this->assertStringContainsString('changed while it was being uploaded', $e->getMessage());
+        }
+        $this->assertArrayNotHasKey('li_ready_fp', $target->fresh()->work ?? []);
+        $this->assertFalse($sender->prepared($target->fresh()));
+    }
 }

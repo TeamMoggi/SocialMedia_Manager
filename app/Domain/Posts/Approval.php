@@ -28,7 +28,7 @@ final class Approval
      *                               gate); true: only the LinkedIn version's own problems plus the post's
      * @return list<Problem>
      */
-    public function problems(Post $post, bool $checkTime = true, ?bool $linkedIn = null): array
+    public function problems(Post $post, bool $checkTime = true, ?bool $linkedIn = null, bool $linkedInAccount = true): array
     {
         $post->load(['targets', 'media.mediaItem']);
         $problems = [];
@@ -57,7 +57,9 @@ final class Approval
             }
             $prefix = self::prefix($target->network);
             if ($isLinkedIn) {
-                array_push($problems, ...$this->linkedInAccountProblems($post, $prefix));
+                if ($linkedInAccount) {
+                    array_push($problems, ...$this->linkedInAccountProblems($post, $prefix));
+                }
             } elseif (! $this->connected($post, $target->network)) {
                 $what = $target->network === Network::FacebookPage ? 'the Facebook Page' : 'Instagram';
                 $problems[] = Problem::block("{$prefix}connect {$what} on the Meta page first.");
@@ -194,7 +196,9 @@ final class Approval
         return $post !== null
             && $this->stillApproved($post)
             && hash_equals($target->approved_fingerprint, (string) $this->linkedInFingerprint($post))
-            && ! MediaRules::hasBlock($this->problems($post, checkTime: false, linkedIn: true));
+            // The account is left out on purpose: a key that ended must fail loudly when sending (a pop-up and the
+            // Missed list), not leave the version silently "waiting for approval" (final review, 8 Dec 2026).
+            && ! MediaRules::hasBlock($this->problems($post, checkTime: false, linkedIn: true, linkedInAccount: false));
     }
 
     /** What the LinkedIn version's approval covers: the media in order, the AI label, and the version as it will be sent. */

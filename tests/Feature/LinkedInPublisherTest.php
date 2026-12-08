@@ -11,10 +11,12 @@ use App\Domain\Publishing\Notifier;
 use App\Domain\Publishing\Publisher;
 use App\Domain\Publishing\TargetCleanup;
 use App\Domain\Publishing\TargetPlanner;
+use App\Enums\AccountStatus;
 use App\Enums\Network;
 use App\Enums\PostState;
 use App\Enums\PostType;
 use App\Enums\TargetState;
+use App\Filament\Resources\Posts\PostResource;
 use App\Models\Activity;
 use App\Models\Brand;
 use App\Models\ConnectedAccount;
@@ -223,5 +225,21 @@ class LinkedInPublisherTest extends TestCase
 
         $cleanup->release($t->fresh());
         $this->assertSame(['publish_started_at' => '2026-12-04T06:00:00+00:00'], $t->fresh()->work);
+    }
+
+    public function test_expired_linkedin_key_fails_with_reconnect_popup_instead_of_waiting(): void
+    {
+        $t = $this->linkedInPost();
+        ConnectedAccount::where('network', Network::LinkedInOrganization)->update(['status' => AccountStatus::Expired]);
+
+        $this->publisher()->run($this->at('2026-12-04 06:00:10'));
+
+        $t->refresh();
+        $this->assertSame(TargetState::Failed, $t->state);
+        $this->assertTrue($t->work['permanent']);
+        $this->assertSame('failed', $this->notices[0][0] ?? null);
+        $this->assertStringContainsString('Reconnect LinkedIn', $this->notices[0][1]);
+        $this->assertSame(0, $this->postCalls);
+        $this->assertNotContains('LinkedIn: waiting for approval', PostResource::sendingSummary($t->post->fresh()));
     }
 }

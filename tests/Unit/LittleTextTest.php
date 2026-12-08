@@ -83,4 +83,10 @@ TXT;
         );
         $this->assertSame('#Wide', LittleText::normalise('{hashtag|＃|Wide}'));
     }
+
+    public function test_devanagari_hashtag_is_kept_whole(): void
+    {
+        $this->assertSame('{hashtag|\#|निर्यात} करें', LittleText::escape('#निर्यात करें'));
+        $this->assertSame('#निर्यात करें', LittleText::normalise(LittleText::escape('#निर्यात करें')));
+    }
 }
