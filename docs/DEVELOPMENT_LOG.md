@@ -4,6 +4,25 @@ Newest entry first. Ids SM-001, SM-002, ... Each entry says what changed, why, h
 
 ---
 
+## SM-013 — LinkedIn posting from the app (8 Dec 2026)
+
+**Tracker:** #53 (LinkedIn posting from the app), step 2 of the "LinkedIn, in order" card. Design: `docs/superpowers/specs/2026-12-08-sm-013-linkedin-posting-design.md` (approved by you on 8 Dec 2026). Plan: `docs/superpowers/plans/2026-12-08-sm-013-linkedin-posting.md` (built Native). Decisions: `docs/superpowers/plans/2026-12-08-sm-013-decisions.md`.
+
+**What changed**
+- **Writing:** a **LinkedIn** section on each post, after Instagram: *Post on the LinkedIn company page*, the kind (Text, Photo, Document, Video), its own text (empty = the main caption) with a counter of the characters as LinkedIn counts them, and a **Document title** for documents. The kind is suggested from the files: 2 or more photos give Document, 1 photo gives Photo, 1 video gives Video, otherwise Text. The switch is off and greyed out until LinkedIn is connected.
+- **Document (your choice A and option 1):** the app makes a PDF from the post's photos itself, one photo per page, each page the photo's own shape, kept next to the post's copies and made again only when the photos change. LinkedIn shows it as swipeable pages.
+- **Own approval:** approving a post approves its LinkedIn version too. A LinkedIn version added or changed after that waits for **Approve LinkedIn version** (same brand rules), and the post itself, its Facebook copy and its Instagram version stay approved and keep going. The Posts list, the Calendar title and the preview say "LinkedIn waiting for approval" while it waits. A LinkedIn key that ends before the post time shows a warning at approval.
+- **Sending:** LinkedIn cannot schedule, so the app does it like Instagram: the photo, PDF or video is uploaded 15 minutes ahead (30 for a document or video), and the post is created at its time. The text is sent in LinkedIn's "little text" form, so brackets such as "(JNPT)" and hashtags arrive as written. **Never twice:** before creating the post the app notes the moment; if the answer is lost, it reads the page's newest posts twice, 60 seconds apart, and keeps a post with the same text from that moment rather than send again. Retries after 1, 4 and 10 minutes, three catch-up days, the Missed list and pop-ups work as for Instagram. A refused key stops with "press Reconnect LinkedIn". **Post now** on a LinkedIn line of the Missed list needs the LinkedIn version approved.
+- **Test send:** a new **Run LinkedIn test send** button (shown when LinkedIn is connected) checks the key, uploads one photo and a 2-page PDF made from it, waits until LinkedIn has processed both, reads back the page's newest posts, and stops before posting.
+- **Dev copy:** the publisher in Dev never calls LinkedIn (dry run), and creating a post is blocked outside the App folder.
+- New package: `setasign/fpdf` 1.9.0 (MIT) for the PDF.
+
+**Checks:** 82 new tests across 10 tasks; full suite 584 of 584 pass; code style clean. In Dev (on DevData, sample post 3 with 3 photos): the LinkedIn section, the character counter, the document title, and the preview card ("3 pages", first 3 photos) show as designed; Dev has no LinkedIn connection, so its check rightly says "connect LinkedIn". The real LinkedIn Test send runs in App after the merge.
+
+**Where:** branch `feat/sm-013-linkedin-posting`. **Waiting for merge.** After the merge: update App, run the LinkedIn Test send in App, then one real LinkedIn post with you (P03's LinkedIn version, Mon 14 Dec).
+
+---
+
 ## Fix — six tests that depended on today's date (7 Dec 2026)
 
 **What changed:** tests only, no app code. Six tests used fixed dates of 3 to 6 December 2026. Once those dates had passed they failed, because the app rightly refuses times in the past and Facebook's checks use the real clock. Each test now sets the clock to the moment it is pretending it is:

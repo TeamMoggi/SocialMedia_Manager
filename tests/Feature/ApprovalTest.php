@@ -4,8 +4,8 @@ namespace Tests\Feature;
 
 use App\Domain\Library\LibraryScanner;
 use App\Domain\Posts\Approval;
-use App\Domain\Posts\CaptionBuilder;
 use App\Domain\Posts\ApprovalRefused;
+use App\Domain\Posts\CaptionBuilder;
 use App\Domain\Posts\Problem;
 use App\Enums\Network;
 use App\Enums\PostState;
