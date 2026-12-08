@@ -4,6 +4,7 @@ namespace App\Providers\Filament;
 
 use App\Filament\Pages\Tenancy\EditBrand;
 use App\Filament\Pages\Tenancy\RegisterBrand;
+use App\Http\Controllers\HelpController;
 use App\Http\Controllers\LibraryFileController;
 use App\Http\Controllers\LinkedInAuthController;
 use App\Http\Middleware\AutoLoginLocalOwner;
@@ -12,6 +13,7 @@ use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
+use Filament\Navigation\NavigationItem;
 use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
@@ -57,7 +59,21 @@ class AppPanelProvider extends PanelProvider
             // LinkedIn sends the owner back here: the address is fixed in the LinkedIn developer portal, so no brand in it.
             ->authenticatedRoutes(function (): void {
                 Route::get('linkedin/callback', [LinkedInAuthController::class, 'callback'])->name('linkedin.callback');
+                // The owner's guide and the development log from the docs folder, opened from the side menu.
+                Route::get('how-to-use/guide', [HelpController::class, 'guide'])->name('help.guide');
+                Route::get('how-to-use/log', [HelpController::class, 'log'])->name('help.log');
+                Route::get('how-to-use/assets/{file}', [HelpController::class, 'asset'])->name('help.asset');
             })
+            ->navigationItems([
+                NavigationItem::make('How to use')
+                    ->url('/how-to-use/guide', shouldOpenInNewTab: true)
+                    ->icon('heroicon-o-question-mark-circle')
+                    ->sort(100),
+                NavigationItem::make('Development log')
+                    ->url('/how-to-use/log', shouldOpenInNewTab: true)
+                    ->icon('heroicon-o-document-text')
+                    ->sort(101),
+            ])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->pages([Dashboard::class])

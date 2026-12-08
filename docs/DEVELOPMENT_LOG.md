@@ -4,6 +4,20 @@ Newest entry first. Ids SM-001, SM-002, ... Each entry says what changed, why, h
 
 ---
 
+## SM-014 — "How to use" and "Development log" in the side menu (8 Dec 2026)
+
+**Why:** you asked where to find the guide and this log in the app (8 Dec 2026). They were only files in the docs folder.
+
+**What changed**
+- Two new items at the bottom of the side menu: **How to use** opens this app's guide (`docs/HOW_TO_USE.html`, with its logo) and **Development log** opens this log as a readable page. Both open in a new browser tab and are read from the running copy's own docs folder, so App always shows App's version.
+- Only this computer can open them, like the rest of the app; the guide's pictures are served only from `docs/assets`.
+
+**Checks:** 6 new tests (menu links in a new tab, guide, its picture, nothing outside `docs/assets`, the log page, other computers refused); full suite 593 of 593 pass; code style clean. In Dev the two pages, the logo and the menu links were opened on a running copy.
+
+**Where:** branch `feat/help-link` in Dev. **Waiting for merge.** After the merge: `git pull` in App and `php artisan optimize:clear`; nothing to install or migrate.
+
+---
+
 ## SM-013 — LinkedIn posting from the app (8 Dec 2026)
 
 **Tracker:** #53 (LinkedIn posting from the app), step 2 of the "LinkedIn, in order" card. Design: `docs/superpowers/specs/2026-12-08-sm-013-linkedin-posting-design.md` (approved by you on 8 Dec 2026). Plan: `docs/superpowers/plans/2026-12-08-sm-013-linkedin-posting.md` (built Native). Decisions: `docs/superpowers/plans/2026-12-08-sm-013-decisions.md`.
