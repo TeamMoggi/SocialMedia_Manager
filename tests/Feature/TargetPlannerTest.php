@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Domain\Publishing\Action;
 use App\Domain\Publishing\TargetPlanner;
-use App\Enums\Network;
 use App\Enums\PostState;
 use App\Enums\PostType;
 use App\Enums\TargetState;
@@ -221,5 +220,29 @@ class TargetPlannerTest extends TestCase
 
         $this->assertSame(Action::PublishFacebookNow, $this->plan($facebook, '2026-12-09 06:00:00'));
         $this->assertSame(Action::PrepareInstagram, $this->plan($instagram, '2026-12-09 06:00:00'));
+    }
+
+    public function test_linkedin_prepares_at_lead_and_publishes_at_time(): void
+    {
+        $t = $this->target(PostType::LinkedInText, '2026-12-04 06:00:00');
+
+        $this->assertSame(Action::Nothing, $this->plan($t, '2026-12-04 05:40:00'));
+        $this->assertSame(Action::PrepareLinkedIn, $this->plan($t, '2026-12-04 05:46:00'));
+        $this->assertSame(Action::PrepareLinkedIn, $this->plan($t, '2026-12-04 06:00:10'));
+        $t->update(['state' => TargetState::Queued, 'work' => ['li_asset' => null, 'li_ready_fp' => 'abc']]);
+        $this->assertSame(Action::Nothing, $this->plan($t, '2026-12-04 05:50:00'));
+        $this->assertSame(Action::PublishLinkedIn, $this->plan($t, '2026-12-04 06:00:10'));
+        $t->update(['work' => ['li_asset' => 'urn:li:document:1']]);
+        $this->assertSame(Action::PrepareLinkedIn, $this->plan($t, '2026-12-04 06:00:10'));
+    }
+
+    public function test_linkedin_document_uses_heavy_lead(): void
+    {
+        $planner = new TargetPlanner;
+
+        $this->assertSame(30, $planner->leadMinutes($this->target(PostType::LinkedInDocument, '2026-12-04 06:00:00')->fresh(['post.media'])));
+        $this->assertSame(30, $planner->leadMinutes($this->target(PostType::LinkedInVideo, '2026-12-04 06:00:00')->fresh(['post.media'])));
+        $this->assertSame(15, $planner->leadMinutes($this->target(PostType::LinkedInPhoto, '2026-12-04 06:00:00')->fresh(['post.media'])));
+        $this->assertSame(15, $planner->leadMinutes($this->target(PostType::LinkedInText, '2026-12-04 06:00:00')->fresh(['post.media'])));
     }
 }

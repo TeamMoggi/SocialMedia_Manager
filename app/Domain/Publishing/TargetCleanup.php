@@ -32,8 +32,11 @@ final class TargetCleanup
         return new self(new FacebookSender($graph), $relay === null ? null : new InstagramSender($graph, $relay), $graph->mode() === 'live');
     }
 
-    /** Takes back whatever the networks hold for this version and puts it back to "not sent yet". */
-    public function release(PostTarget $target): void
+    /**
+     * Takes back whatever the networks hold for this version and puts it back to "not sent yet". LinkedIn holds
+     * nothing public before the post time; its upload is forgotten unless $keepUpload (only the time changed).
+     */
+    public function release(PostTarget $target, bool $keepUpload = false): void
     {
         if ($target->state === TargetState::Published) {
             return;
@@ -57,6 +60,9 @@ final class TargetCleanup
         $work = $target->fresh()->work ?? [];
         // The double-post guards (publish_started_at, fb_started_at) stay: only the owner's Post now / New time clears them.
         unset($work['permanent'], $work['post_now'], $work['post_now_at'], $work['fb_media'], $work['children'], $work['fb_held']);
+        if (! $keepUpload) {
+            unset($work['li_asset'], $work['li_ready_fp']);
+        }
         $target->update([
             'state' => TargetState::Waiting, 'external_id' => null, 'container_id' => null, 'permalink' => null,
             'attempts' => 0, 'late_days' => 0, 'next_attempt_at' => null, 'last_error' => null, 'work' => $work,
@@ -81,7 +87,8 @@ final class TargetCleanup
                 // Taken back below; the publisher hands it over again at the new time.
             }
         }
-        $this->release($target);
+        // A LinkedIn upload does not depend on the time: it is kept, and checked again at LinkedIn before posting.
+        $this->release($target, keepUpload: $target->network === Network::LinkedInOrganization);
     }
 
     private function couldNotTakeBack(PostTarget $target): void

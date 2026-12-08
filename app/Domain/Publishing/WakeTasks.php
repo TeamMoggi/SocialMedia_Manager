@@ -57,7 +57,7 @@ final class WakeTasks
 
                 continue;
             }
-            if ($target->network === Network::Instagram && $target->state === TargetState::Waiting) {
+            if (in_array($target->network, [Network::Instagram, Network::LinkedInOrganization], true) && $target->state === TargetState::Waiting) {
                 $times[] = $at->subMinutes($planner->leadMinutes($target));
             }
             $times[] = $at;

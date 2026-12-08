@@ -2,6 +2,8 @@
 
 namespace App\Domain\Publishing;
 
+use App\Domain\LinkedIn\LinkedInApi;
+use App\Domain\LinkedIn\LinkedInError;
 use App\Domain\Meta\MetaError;
 use App\Domain\Meta\MetaGraph;
 use App\Domain\Meta\PublishBlocked;
@@ -20,13 +22,15 @@ use Throwable;
 /**
  * One pass over everything that is due (smm:publish-due). For each network version of an approved post it asks the
  * TargetPlanner what to do, checks the approval gate first, does it, and records the result. In dry-run (always in
- * Dev) it sends nothing to Meta and only writes "dry run: would ..." lines.
+ * Dev) it sends nothing to Meta or LinkedIn and only writes "dry run: would ..." lines. A LinkedIn version has its own
+ * approval (SM-013): while it is not approved it waits, and the rest of the post goes on without it.
  */
 final class Publisher
 {
     private const LABELS = [
         'hand_to_facebook' => 'hand to Facebook', 'publish_facebook_now' => 'publish on Facebook',
         'prepare_instagram' => 'prepare Instagram', 'publish_instagram' => 'publish to Instagram',
+        'prepare_linkedin' => 'prepare LinkedIn', 'publish_linkedin' => 'publish to LinkedIn',
         'retry_now' => 'try again', 'mark_late' => 'mark it late', 'catch_up' => 'try again (next-day catch-up)',
         'give_up' => 'mark it missed',
     ];
@@ -38,11 +42,13 @@ final class Publisher
         private readonly Approval $approval,
         private readonly Notifier $notifier,
         private readonly bool $live,
+        private readonly ?LinkedInSender $linkedin = null,
     ) {
         // Right before the final send of a long prepare: stop if the owner changed or withdrew the post meanwhile.
         $gate = fn (PostTarget $t): bool => $this->approval->stillApproved($t->post->fresh());
         $this->facebook?->setGate($gate);
         $this->instagram?->setGate($gate);
+        $this->linkedin?->setGate(fn (PostTarget $t): bool => $gate($t) && $this->approval->linkedInApproved($t->fresh()));
     }
 
     public static function make(): self
@@ -57,6 +63,7 @@ final class Publisher
             app(Approval::class),
             new Notifier,
             $graph->mode() === 'live',
+            new LinkedInSender(LinkedInApi::make()),
         );
     }
 
@@ -142,6 +149,14 @@ final class Publisher
 
             return;
         }
+        if (! $this->linkedInCleared($target)) {
+            // The LinkedIn version waits for its own approval; the post and its other versions are not touched.
+            if ($target->state === TargetState::Queued) {
+                $this->takeBack($target, 'LinkedIn version not approved: not sent');
+            }
+
+            return;
+        }
         if ($target->state === TargetState::HandedToFacebook) {
             if (! $this->facebookCopyMatches($target, $now)) {
                 // Facebook holds an old copy (taken back or moved just now): plan again from the new state.
@@ -193,6 +208,10 @@ final class Publisher
             case Action::PublishInstagram:
                 $this->attempt($target, $now, $stats, false, fn () => $this->instagramSender()->publish($target));
                 break;
+            case Action::PrepareLinkedIn:
+            case Action::PublishLinkedIn:
+                $this->attempt($target, $now, $stats, false, fn () => $this->sendLinkedIn($target, $now));
+                break;
             case Action::RetryNow:
                 $this->attempt($target, $now, $stats, false, fn () => $this->sendNow($target, $now));
                 break;
@@ -200,6 +219,9 @@ final class Publisher
                 $target->update(['late_days' => $target->late_days + 1]);
                 if ($target->network === Network::Instagram) {
                     $this->instagramSender()->abandon($target);
+                }
+                if ($target->network === Network::LinkedInOrganization) {
+                    $this->linkedin?->abandon($target);
                 }
                 $this->attempt($target, $now, $stats, true, fn () => $this->sendNow($target, $now));
                 break;
@@ -219,7 +241,10 @@ final class Publisher
             return;
         } catch (SendCancelled) {
             $this->takeBack($target->refresh(), 'approval changed while sending');
-            $this->withdrawApproval($target);
+            // Only the LinkedIn approval lapsed: the LinkedIn version waits for it again, the post stays approved.
+            if ($target->network !== Network::LinkedInOrganization || ! $this->approval->stillApproved($post->fresh())) {
+                $this->withdrawApproval($target);
+            }
 
             return;
         } catch (Throwable $e) {
@@ -254,6 +279,11 @@ final class Publisher
 
             return;
         }
+        if ($target->network === Network::LinkedInOrganization) {
+            $this->sendLinkedIn($target, $now);
+
+            return;
+        }
         if (blank($target->container_id)) {
             $this->prepareInstagram($target, $now);
 
@@ -275,11 +305,32 @@ final class Publisher
         }
     }
 
+    /** Uploads LinkedIn's file when it is not ready (or no longer current), and creates the post once it is due. */
+    private function sendLinkedIn(PostTarget $target, CarbonImmutable $now): void
+    {
+        $sender = $this->linkedInSender();
+        if (! $sender->prepared($target)) {
+            $sender->prepare($target);
+        }
+        $target->refresh();
+        $due = $now->greaterThanOrEqualTo($target->post->scheduled_at) || ($target->work['post_now'] ?? false) === true;
+        // A retry or catch-up finds the version Failed or Late rather than Queued: due is due.
+        if ($due && $target->state !== TargetState::Published) {
+            $sender->publish($target);
+        }
+    }
+
+    /** False for a LinkedIn version whose own approval is missing or no longer matches; true for every other version. */
+    private function linkedInCleared(PostTarget $target): bool
+    {
+        return $target->network !== Network::LinkedInOrganization || $this->approval->linkedInApproved($target->fresh());
+    }
+
     private function failure(PostTarget $target, Throwable $e, CarbonImmutable $now, array &$stats, bool $catchUp): void
     {
         $post = $target->post;
-        $transient = $e instanceof MetaError ? $e->transient() : $e instanceof TemporaryFailure;
-        $text = $e instanceof MetaError ? $e->plain() : $e->getMessage();
+        $transient = $e instanceof MetaError || $e instanceof LinkedInError ? $e->transient() : $e instanceof TemporaryFailure;
+        $text = $e instanceof MetaError || $e instanceof LinkedInError ? $e->plain() : $e->getMessage();
         $work = $target->fresh()->work ?? [];
         Activity::record($post->brand, $post, 'send failed', ['network' => $target->network->value, 'error' => $text, 'transient' => $transient, 'catch_up' => $catchUp], 'publisher');
 
@@ -313,9 +364,7 @@ final class Publisher
     private function markLate(PostTarget $target, CarbonImmutable $now, array &$stats): void
     {
         $post = $target->post;
-        if ($target->network === Network::Instagram && $this->instagram !== null) {
-            $this->instagram->abandon($target);
-        }
+        $this->abandonPrepared($target);
         $target->update(['state' => TargetState::Late, 'next_attempt_at' => null]);
         $stats['late']++;
         Activity::record($post->brand, $post, 'not sent on time', ['network' => $target->network->value], 'publisher');
@@ -327,9 +376,7 @@ final class Publisher
     private function giveUp(PostTarget $target, array &$stats): void
     {
         $post = $target->post;
-        if ($target->network === Network::Instagram && $this->instagram !== null) {
-            $this->instagram->abandon($target);
-        }
+        $this->abandonPrepared($target);
         $target->update(['state' => TargetState::Missed, 'next_attempt_at' => null]);
         $stats['missed']++;
         Activity::record($post->brand, $post, 'missed', ['network' => $target->network->value, 'late_days' => $target->late_days], 'publisher');
@@ -411,8 +458,8 @@ final class Publisher
         try {
             if ($target->state === TargetState::HandedToFacebook && $this->facebook !== null) {
                 $this->facebook->withdraw($target);
-            } elseif ($target->state === TargetState::Queued && $this->instagram !== null) {
-                $this->instagram->abandon($target);
+            } elseif ($target->state === TargetState::Queued) {
+                $this->abandonPrepared($target);
             }
         } catch (Throwable $e) {
             $target->update(['last_error' => 'Could not take the post back from '.$target->network->label().': check the Page.']);
@@ -459,17 +506,25 @@ final class Publisher
             'state' => TargetState::Waiting, 'attempts' => 0, 'late_days' => 0, 'next_attempt_at' => null,
             'last_error' => null, 'work' => $work,
         ]);
-        if ($target->network === Network::Instagram) {
-            $this->instagram?->abandon($target);
-        }
+        $this->abandonPrepared($target);
 
         return true;
+    }
+
+    /** Forgets what Instagram or LinkedIn prepared for this version (nothing public exists yet). */
+    private function abandonPrepared(PostTarget $target): void
+    {
+        match ($target->network) {
+            Network::Instagram => $this->instagram?->abandon($target),
+            Network::LinkedInOrganization => $this->linkedin?->abandon($target),
+            default => null,
+        };
     }
 
     private function dryRun(PostTarget $target, CarbonImmutable $now, array &$stats): void
     {
         $post = $target->post;
-        if ($post->state !== PostState::Approved) {
+        if ($post->state !== PostState::Approved || ! $this->linkedInCleared($target)) {
             return;
         }
         $action = $this->planner->plan($target, $now);
@@ -488,6 +543,11 @@ final class Publisher
     private function instagramSender(): InstagramSender
     {
         return $this->instagram ?? throw new \RuntimeException('Set up the Hostinger folder first: Instagram posts go through it.');
+    }
+
+    private function linkedInSender(): LinkedInSender
+    {
+        return $this->linkedin ?? throw new \RuntimeException('LinkedIn sending is not set up in this app.');
     }
 
     private function days(): int

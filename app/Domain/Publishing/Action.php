@@ -10,6 +10,8 @@ enum Action: string
     case PublishFacebookNow = 'publish_facebook_now';
     case PrepareInstagram = 'prepare_instagram';
     case PublishInstagram = 'publish_instagram';
+    case PrepareLinkedIn = 'prepare_linkedin';
+    case PublishLinkedIn = 'publish_linkedin';
     case RetryNow = 'retry_now';
     /** The on-time window is over: the target becomes Late and waits for the next calendar day. */
     case MarkLate = 'mark_late';
