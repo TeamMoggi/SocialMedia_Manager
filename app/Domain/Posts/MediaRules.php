@@ -2,6 +2,7 @@
 
 namespace App\Domain\Posts;
 
+use App\Domain\LinkedIn\LittleText;
 use App\Enums\PostType;
 use App\Models\MediaItem;
 
@@ -15,7 +16,7 @@ use App\Models\MediaItem;
 final class MediaRules
 {
     /** @return list<Problem> */
-    public static function check(PostType $type, array $files, string $caption, ?string $link = null): array
+    public static function check(PostType $type, array $files, string $caption, ?string $link = null, ?string $title = null): array
     {
         $problems = [];
         foreach ($files as $file) {
@@ -36,11 +37,19 @@ final class MediaRules
             PostType::InstagramCarousel => self::carousel($files),
             PostType::InstagramReel => self::reel($photos, $videos),
             PostType::InstagramStory => self::story($files, $caption),
+            PostType::LinkedInText => self::linkedInText($files, $caption),
+            PostType::LinkedInPhoto => self::linkedInPhoto($photos, $videos),
+            PostType::LinkedInDocument => self::linkedInDocument($photos, $videos, $title),
+            PostType::LinkedInVideo => self::linkedInVideo($photos, $videos),
         };
         array_push($problems, ...$found);
 
         if (in_array($type, [PostType::InstagramPhoto, PostType::InstagramCarousel, PostType::InstagramReel], true)) {
             array_push($problems, ...self::instagramCaption($caption));
+        }
+
+        if ($type->isLinkedIn()) {
+            array_push($problems, ...self::linkedInCaption($caption));
         }
 
         return $problems;
@@ -343,6 +352,100 @@ final class MediaRules
     private static function shape(array $file): string
     {
         return "{$file['width']}×{$file['height']} pixels";
+    }
+
+    private static function linkedInText(array $files, string $caption): array
+    {
+        $out = [];
+        if (trim($caption) === '') {
+            $out[] = Problem::block('A LinkedIn text post needs text.');
+        }
+        if ($files !== []) {
+            $out[] = Problem::block('A LinkedIn text post sends no photos or videos: choose Photo, Document or Video.');
+        }
+
+        return $out;
+    }
+
+    private static function linkedInPhoto(array $photos, array $videos): array
+    {
+        if (count($photos) !== 1 || $videos !== []) {
+            return [Problem::block('A LinkedIn photo post takes exactly one photo: choose Document for several.')];
+        }
+        $limits = config('smm.limits.linkedin.photo');
+        $photo = $photos[0];
+        $out = [];
+        if (! in_array($photo['mime'], $limits['mimes'], true)) {
+            $out[] = Problem::block("LinkedIn photo: '{$photo['name']}' is not a JPEG or PNG.");
+        }
+        if ((int) $photo['width'] * (int) $photo['height'] >= $limits['max_pixels']) {
+            $out[] = Problem::block("LinkedIn photo: '{$photo['name']}' has too many pixels ({$photo['width']} x {$photo['height']}); LinkedIn takes under 36 million.");
+        }
+
+        return $out;
+    }
+
+    private static function linkedInDocument(array $photos, array $videos, ?string $title): array
+    {
+        $limits = config('smm.limits.linkedin.document');
+        $out = [];
+        if ($videos !== []) {
+            $out[] = Problem::block('A LinkedIn document is made from photos only: remove the video or choose Video.');
+        }
+        if ($photos === [] || count($photos) > $limits['max_pages']) {
+            $out[] = Problem::block("A LinkedIn document takes 1 to {$limits['max_pages']} photos (now ".count($photos).').');
+        }
+        $bytes = array_sum(array_map(fn (array $p): int => (int) $p['bytes'], $photos));
+        if ($bytes >= $limits['max_bytes']) {
+            $out[] = Problem::block('The photos add up to '.self::mb($bytes).'; a LinkedIn document must stay under '.self::mb($limits['max_bytes']).'.');
+        }
+        $title = trim((string) $title);
+        if ($title === '') {
+            $out[] = Problem::block('A LinkedIn document needs a title.');
+        } elseif (mb_strlen($title) > $limits['max_title']) {
+            $out[] = Problem::block('The document title has '.mb_strlen($title)." characters; keep it to {$limits['max_title']}.");
+        }
+
+        return $out;
+    }
+
+    private static function linkedInVideo(array $photos, array $videos): array
+    {
+        if (count($videos) !== 1 || $photos !== []) {
+            return [Problem::block('A LinkedIn video post takes exactly one video.')];
+        }
+        $limits = config('smm.limits.linkedin.video');
+        $video = $videos[0];
+        $out = [];
+        if (! in_array($video['mime'], $limits['mimes'], true)) {
+            $out[] = Problem::block("LinkedIn video: '{$video['name']}' is not MP4; LinkedIn takes MP4 only.");
+        }
+        if ($video['bytes'] < $limits['min_bytes'] || $video['bytes'] > $limits['max_bytes']) {
+            $out[] = Problem::block("LinkedIn video: '{$video['name']}' is ".self::mb($video['bytes']).'; LinkedIn takes 75 KB to '.self::mb($limits['max_bytes']).'.');
+        }
+        $duration = $video['duration'];
+        if ($duration === null) {
+            $out[] = Problem::warn("Could not read '{$video['name']}''s length; LinkedIn may refuse it.");
+        } elseif ($duration < $limits['min_seconds'] || $duration > $limits['max_seconds']) {
+            $out[] = Problem::block("LinkedIn video: '{$video['name']}' is ".self::length($duration).' long; LinkedIn takes 3 s to 30 min.');
+        }
+
+        return $out;
+    }
+
+    /** LinkedIn counts the text as sent, so the count is made after escaping (spec §7.1). */
+    private static function linkedInCaption(string $caption): array
+    {
+        $limits = config('smm.limits.linkedin.text');
+        $chars = mb_strlen(LittleText::escape($caption));
+        if ($chars > $limits['max_chars']) {
+            return [Problem::block("The LinkedIn text has {$chars} characters as sent; LinkedIn takes up to ".number_format($limits['max_chars']).'.')];
+        }
+        if ($chars > $limits['warn_chars']) {
+            return [Problem::warn("The LinkedIn text has {$chars} characters as sent; LinkedIn's limit is ".number_format($limits['max_chars']).'.')];
+        }
+
+        return [];
     }
 
     private static function mb(int $bytes): string

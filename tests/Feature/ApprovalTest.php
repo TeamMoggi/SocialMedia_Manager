@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Domain\Library\LibraryScanner;
 use App\Domain\Posts\Approval;
+use App\Domain\Posts\CaptionBuilder;
 use App\Domain\Posts\ApprovalRefused;
 use App\Domain\Posts\Problem;
 use App\Enums\Network;
@@ -222,5 +223,16 @@ class ApprovalTest extends TestCase
             Activity::where('subject_type', $post->getMorphClass())->where('subject_id', $post->id)->orderBy('id')->pluck('action')->all(),
         );
         $this->assertSame(PostState::AwaitingApproval, $post->fresh()->state);
+    }
+
+    public function test_linkedin_caption_gets_ai_line_when_ai_applies(): void
+    {
+        $post = $this->goodPost();
+        $linkedin = $post->targets()->create(['network' => Network::LinkedInOrganization, 'type' => PostType::LinkedInPhoto]);
+        $linkedin->setRelation('post', $post);
+        $this->assertSame('Sangli raisins, graded and packed. #raisins', CaptionBuilder::for($linkedin));
+
+        $this->item('one.jpg')->update(['ai_made' => true, 'shows_people' => true]);
+        $this->assertSame("Sangli raisins, graded and packed. #raisins\n\n".CaptionBuilder::AI_LINE, CaptionBuilder::for($linkedin->fresh()));
     }
 }

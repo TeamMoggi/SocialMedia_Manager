@@ -37,4 +37,20 @@ class PublishingSchemaTest extends TestCase
         $this->assertSame(3, config('smm.publishing.catch_up_days'));
         $this->assertSame([1, 4, 10], config('smm.publishing.retry_minutes'));
     }
+
+    public function test_post_targets_has_linkedin_columns(): void
+    {
+        $brand = Brand::where('slug', 'moggies-international')->firstOrFail();
+        $post = Post::create(['brand_id' => $brand->id, 'caption' => 'Hi']);
+        $target = PostTarget::create([
+            'post_id' => $post->id, 'network' => Network::LinkedInOrganization, 'type' => PostType::LinkedInDocument,
+            'title' => 'Ordering raisins', 'approved_fingerprint' => 'abc', 'approved_at' => '2026-12-08 08:00:00', 'approved_by' => 'Owner',
+        ])->fresh();
+
+        $this->assertSame('Ordering raisins', $target->title);
+        $this->assertSame('abc', $target->approved_fingerprint);
+        $this->assertSame('Owner', $target->approved_by);
+        $this->assertSame('2026-12-08 08:00:00', $target->approved_at->format('Y-m-d H:i:s'));
+        $this->assertSame(PostType::LinkedInDocument, $target->type);
+    }
 }

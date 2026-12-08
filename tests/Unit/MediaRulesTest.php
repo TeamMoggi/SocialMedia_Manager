@@ -191,4 +191,70 @@ class MediaRulesTest extends TestCase
         $this->assertSame(['facebook_text', 'facebook_link', 'facebook_photos', 'facebook_video'], array_keys(PostType::forNetwork(Network::FacebookPage)));
         $this->assertSame(Network::Instagram, PostType::InstagramReel->network());
     }
+
+    private function liBlocks(PostType $type, array $files, string $caption = 'Hello', ?string $title = 'Title'): bool
+    {
+        return in_array('block', $this->levels(MediaRules::check($type, $files, $caption, null, $title)), true);
+    }
+
+    public function test_linkedin_text_needs_text_and_no_media(): void
+    {
+        $this->assertSame([], MediaRules::check(PostType::LinkedInText, [], 'Hello'));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInText, [], '  '));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInText, [$this->photo()]));
+    }
+
+    public function test_linkedin_photo_needs_exactly_one_photo(): void
+    {
+        $this->assertSame([], MediaRules::check(PostType::LinkedInPhoto, [$this->photo()], 'Hello'));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInPhoto, []));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInPhoto, [$this->photo(), $this->photo()]));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInPhoto, [$this->video()]));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInPhoto, [$this->photo(['width' => 6100, 'height' => 6000])]));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInPhoto, [$this->photo(['mime' => 'image/webp'])]));
+    }
+
+    public function test_linkedin_document_needs_1_to_300_photos_and_title(): void
+    {
+        $three = [$this->photo(), $this->photo(), $this->photo()];
+        $this->assertSame([], MediaRules::check(PostType::LinkedInDocument, $three, 'Hello', null, 'Ordering raisins'));
+        $this->assertFalse($this->liBlocks(PostType::LinkedInDocument, [$this->photo()]));
+        $this->assertFalse($this->liBlocks(PostType::LinkedInDocument, array_fill(0, 300, $this->photo(['bytes' => 100000]))));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInDocument, []));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInDocument, array_fill(0, 301, $this->photo(['bytes' => 100000]))));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInDocument, [$this->photo(), $this->video()]));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInDocument, $three, 'Hello', ''));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInDocument, $three, 'Hello', null));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInDocument, $three, 'Hello', str_repeat('a', 101)));
+        $this->assertFalse($this->liBlocks(PostType::LinkedInDocument, $three, 'Hello', str_repeat('a', 100)));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInDocument, array_fill(0, 11, $this->photo(['bytes' => 10 * self::MB]))));
+    }
+
+    public function test_linkedin_video_limits(): void
+    {
+        $this->assertSame([], MediaRules::check(PostType::LinkedInVideo, [$this->video()], 'Hello'));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInVideo, [$this->video(['duration' => 2.9])]));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInVideo, [$this->video(['duration' => 1800.5])]));
+        $this->assertFalse($this->liBlocks(PostType::LinkedInVideo, [$this->video(['duration' => 1800.0])]));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInVideo, [$this->video(['bytes' => 70 * 1024])]));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInVideo, [$this->video(['bytes' => 501 * self::MB])]));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInVideo, [$this->video(['mime' => 'video/quicktime'])]));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInVideo, [$this->video(), $this->video()]));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInVideo, [$this->photo()]));
+    }
+
+    public function test_linkedin_text_over_3000_after_escaping_blocks(): void
+    {
+        $caption = str_repeat('a', 2950).str_repeat('()', 30);
+        $this->assertSame(3010, mb_strlen($caption));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInText, [], $caption));
+        $this->assertTrue($this->liBlocks(PostType::LinkedInText, [], str_repeat('a', 2950).str_repeat('(', 30)));
+        $this->assertFalse($this->liBlocks(PostType::LinkedInText, [], str_repeat('a', 3000)));
+    }
+
+    public function test_linkedin_text_over_2800_warns(): void
+    {
+        $this->assertTrue($this->warns(PostType::LinkedInText, [], str_repeat('a', 2801)));
+        $this->assertFalse($this->warns(PostType::LinkedInText, [], str_repeat('a', 2800)));
+    }
 }

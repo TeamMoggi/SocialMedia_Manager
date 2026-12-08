@@ -15,10 +15,23 @@ enum PostType: string implements HasLabel
     case InstagramCarousel = 'instagram_carousel';
     case InstagramReel = 'instagram_reel';
     case InstagramStory = 'instagram_story';
+    case LinkedInText = 'linkedin_text';
+    case LinkedInPhoto = 'linkedin_photo';
+    case LinkedInDocument = 'linkedin_document';
+    case LinkedInVideo = 'linkedin_video';
 
     public function network(): Network
     {
-        return str_starts_with($this->value, 'facebook_') ? Network::FacebookPage : Network::Instagram;
+        return match (true) {
+            str_starts_with($this->value, 'facebook_') => Network::FacebookPage,
+            str_starts_with($this->value, 'linkedin_') => Network::LinkedInOrganization,
+            default => Network::Instagram,
+        };
+    }
+
+    public function isLinkedIn(): bool
+    {
+        return $this->network() === Network::LinkedInOrganization;
     }
 
     public function label(): string
@@ -32,6 +45,10 @@ enum PostType: string implements HasLabel
             self::InstagramCarousel => 'Carousel (2 to 20 photos or videos)',
             self::InstagramReel => 'Reel',
             self::InstagramStory => 'Story',
+            self::LinkedInText => 'Text',
+            self::LinkedInPhoto => 'Photo',
+            self::LinkedInDocument => 'Document (the photos as swipeable pages)',
+            self::LinkedInVideo => 'Video',
         };
     }
 

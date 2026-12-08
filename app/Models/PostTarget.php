@@ -8,13 +8,16 @@ use App\Enums\TargetState;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** A post's version on one network: its type, its own caption (empty = the main caption), and, for Facebook, a link. */
+/**
+ * A post's version on one network: its type, its own caption (empty = the main caption), for Facebook a link, for a
+ * LinkedIn document its title. A LinkedIn version also carries its own approval (SM-013, spec §7.3).
+ */
 class PostTarget extends Model
 {
     protected $fillable = [
         'post_id', 'network', 'connected_account_id', 'type', 'caption', 'link', 'state', 'external_id',
         'container_id', 'permalink', 'attempts', 'last_error', 'published_at',
-        'next_attempt_at', 'late_days', 'work',
+        'next_attempt_at', 'late_days', 'work', 'title', 'approved_fingerprint', 'approved_at', 'approved_by',
     ];
 
     protected $attributes = ['state' => 'waiting', 'attempts' => 0];
@@ -27,6 +30,7 @@ class PostTarget extends Model
             'state' => TargetState::class,
             'published_at' => 'immutable_datetime',
             'next_attempt_at' => 'immutable_datetime',
+            'approved_at' => 'immutable_datetime',
             'work' => 'array',
         ];
     }
