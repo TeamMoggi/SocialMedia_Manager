@@ -2,14 +2,15 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Pages\Calendar;
-use App\Filament\Pages\MissedPosts;
-use App\Filament\Resources\Posts\PostResource;
 use App\Enums\Network;
 use App\Enums\PostState;
 use App\Enums\PostType;
 use App\Enums\TargetState;
+use App\Filament\Pages\Calendar;
+use App\Filament\Pages\MissedPosts;
+use App\Filament\Resources\Posts\PostResource;
 use App\Models\Brand;
+use App\Models\ConnectedAccount;
 use App\Models\Post;
 use App\Models\PostTarget;
 use App\Models\User;
@@ -118,5 +119,16 @@ class MissedPostsPageTest extends TestCase
         PostTarget::create(['post_id' => $t->post_id, 'network' => Network::FacebookPage, 'type' => PostType::FacebookText, 'state' => TargetState::Late]);
 
         $this->assertSame(['Facebook: Late: will retry', 'Instagram: Published'], PostResource::sendingSummary($t->post->fresh()));
+    }
+
+    public function test_missed_post_now_refuses_unapproved_linkedin(): void
+    {
+        ConnectedAccount::create(['brand_id' => $this->brand->id, 'network' => Network::LinkedInOrganization, 'external_id' => '145339181',
+            'name' => 'Moggies International', 'access_token' => 'li-key', 'token_expires_at' => CarbonImmutable::now()->addDays(40)]);
+        $t = $this->target(TargetState::Missed, extra: ['network' => Network::LinkedInOrganization, 'type' => PostType::LinkedInText, 'caption' => 'LinkedIn words']);
+
+        Livewire::test(MissedPosts::class)->callTableAction('post_now', $t)->assertNotified('Approve the LinkedIn version first: open the post and press "Approve LinkedIn version".');
+
+        $this->assertSame(TargetState::Missed, $t->fresh()->state);
     }
 }

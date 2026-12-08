@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Domain\Publishing\WakeTasks;
-use App\Enums\Network;
 use App\Enums\PostState;
 use App\Enums\PostType;
 use App\Enums\TargetState;
@@ -80,5 +79,16 @@ class WakeTasksTest extends TestCase
             ->sync(CarbonImmutable::parse('2026-12-03 10:00:00', 'UTC'));
 
         $this->addToAssertionCount(1);
+    }
+
+    public function test_linkedin_adds_lead_and_post_time(): void
+    {
+        $this->target(PostType::LinkedInDocument, '2026-12-04 06:00:00');
+        $this->target(PostType::LinkedInText, '2026-12-05 06:00:00');
+
+        $this->assertSame([
+            '2026-12-04 05:30', '2026-12-04 06:00',
+            '2026-12-05 05:45', '2026-12-05 06:00',
+        ], $this->times('2026-12-03 10:00:00'));
     }
 }

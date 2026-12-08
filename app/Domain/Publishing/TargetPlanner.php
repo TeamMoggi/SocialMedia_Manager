@@ -37,10 +37,10 @@ class TargetPlanner
         };
     }
 
-    /** Minutes before the post time at which Instagram work starts: longer for video and carousels. */
+    /** Minutes before the post time at which Instagram or LinkedIn work starts: longer for video, carousels and documents. */
     public function leadMinutes(PostTarget $target): int
     {
-        $heavy = in_array($target->type, [PostType::InstagramReel, PostType::InstagramCarousel, PostType::FacebookVideo], true)
+        $heavy = in_array($target->type, [PostType::InstagramReel, PostType::InstagramCarousel, PostType::FacebookVideo, PostType::LinkedInDocument, PostType::LinkedInVideo], true)
             || $target->post->media->contains(fn (PostMedia $media): bool => str_starts_with((string) $media->mime, 'video/'));
 
         return (int) config('smm.publishing.lead_minutes.'.($heavy ? 'heavy' : 'light'));
@@ -76,7 +76,7 @@ class TargetPlanner
                 return Action::PublishFacebookNow;
             }
 
-            return $this->prepared($target) ? Action::PublishInstagram : Action::PrepareInstagram;
+            return $this->prepared($target) ? $this->publishAction($target) : $this->prepareAction($target);
         }
         if ($now->greaterThan($onTimeEnd)) {
             return Action::MarkLate;
@@ -88,10 +88,10 @@ class TargetPlanner
 
         $prepared = $this->prepared($target);
         if ($now->greaterThanOrEqualTo($at)) {
-            return $prepared ? Action::PublishInstagram : Action::PrepareInstagram;
+            return $prepared ? $this->publishAction($target) : $this->prepareAction($target);
         }
         if ($now->greaterThanOrEqualTo($at->subMinutes($this->leadMinutes($target)))) {
-            return $prepared ? Action::Nothing : Action::PrepareInstagram;
+            return $prepared ? Action::Nothing : $this->prepareAction($target);
         }
 
         return Action::Nothing;
@@ -99,8 +99,23 @@ class TargetPlanner
 
     private function prepared(PostTarget $target): bool
     {
+        // LinkedIn: the upload counts once prepare has stamped it (the sender checks it is still current before posting).
+        if ($target->network === Network::LinkedInOrganization) {
+            return filled($target->work['li_ready_fp'] ?? null);
+        }
+
         // Only a saved container counts: files in the folder without one are leftovers of an interrupted prepare.
         return filled($target->container_id);
+    }
+
+    private function prepareAction(PostTarget $target): Action
+    {
+        return $target->network === Network::LinkedInOrganization ? Action::PrepareLinkedIn : Action::PrepareInstagram;
+    }
+
+    private function publishAction(PostTarget $target): Action
+    {
+        return $target->network === Network::LinkedInOrganization ? Action::PublishLinkedIn : Action::PublishInstagram;
     }
 
     private function facebook(CarbonImmutable $now, CarbonImmutable $at): Action

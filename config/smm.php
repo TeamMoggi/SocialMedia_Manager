@@ -54,6 +54,14 @@ return [
         'facebook' => [
             'photo' => ['max_bytes' => 10 * 1048576, 'mimes' => ['image/jpeg', 'image/png', 'image/gif', 'image/bmp', 'image/tiff']],
         ],
+        // LinkedIn (Microsoft Learn, Images/Documents/Videos APIs, read 8 Dec 2026; SM-013 spec §5). Text counted
+        // after little-text escaping; the document title limit is Claude's call (LinkedIn gives none).
+        'linkedin' => [
+            'text' => ['max_chars' => 3000, 'warn_chars' => 2800],
+            'photo' => ['max_pixels' => 36_152_320, 'mimes' => ['image/jpeg', 'image/png']],
+            'document' => ['max_pages' => 300, 'max_bytes' => 100 * 1048576, 'max_title' => 100],
+            'video' => ['min_seconds' => 3, 'max_seconds' => 1800, 'min_bytes' => 75 * 1024, 'max_bytes' => 500 * 1048576, 'mimes' => ['video/mp4']],
+        ],
         // PNG and WebP are turned into JPEG when attached; above this many pixels that could run the 8 GB laptop
         // out of memory (and the result would be too big for Instagram and Facebook anyway).
         'max_convert_pixels' => 40_000_000,

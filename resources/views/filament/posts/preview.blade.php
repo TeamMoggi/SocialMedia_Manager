@@ -3,6 +3,7 @@
     use App\Domain\Posts\Approval;
     use App\Domain\Posts\CaptionBuilder;
     use App\Domain\Posts\CaptionStats;
+    use App\Filament\Resources\Posts\Schemas\PostForm;
     use App\Enums\Network;
     use App\Enums\PostType;
 
@@ -18,7 +19,7 @@
     </div>
 
     @if ($post->targets->isEmpty())
-        <p style="font-size:.9rem">Choose Facebook, Instagram or both above, then save.</p>
+        <p style="font-size:.9rem">Choose Facebook, Instagram, LinkedIn or more above, then save.</p>
     @endif
 
     <div style="display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))">
@@ -27,12 +28,24 @@
                 $target->setRelation('post', $post);
                 $caption = CaptionBuilder::for($target);
                 $isInstagram = $target->network === Network::Instagram;
+                $isLinkedIn = $target->network === Network::LinkedInOrganization;
+                $approval = app(Approval::class);
+                // LinkedIn: a document shows its page count and the first 3 pages; a photo or video post sends only the first file.
+                $shown = match (true) {
+                    $target->type === PostType::LinkedInDocument => $post->media->take(3),
+                    in_array($target->type, [PostType::LinkedInPhoto, PostType::LinkedInVideo], true) => $post->media->take(1),
+                    default => $post->media,
+                };
             @endphp
             <section style="{{ $card }}">
-                <p style="font-weight:600">{{ $isInstagram ? 'Instagram' : 'Facebook' }} · {{ $target->type->label() }}</p>
-                @if ($post->media->isNotEmpty() && ! in_array($target->type, [PostType::FacebookText, PostType::FacebookLink], true))
+                <p style="font-weight:600">{{ $isLinkedIn ? 'LinkedIn' : ($isInstagram ? 'Instagram' : 'Facebook') }} · {{ $target->type->label() }}</p>
+                @if ($target->type === PostType::LinkedInDocument)
+                    <p style="font-size:.85rem;margin-top:.25rem">{{ $post->media->count() }} {{ $post->media->count() === 1 ? 'page' : 'pages' }}, one photo per page{{ $post->media->count() > 3 ? ' (first 3 shown)' : '' }}</p>
+                    <p style="font-size:.85rem;overflow-wrap:anywhere">Document title: {{ $target->title ?: '(none yet)' }}</p>
+                @endif
+                @if ($post->media->isNotEmpty() && ! in_array($target->type, [PostType::FacebookText, PostType::FacebookLink, PostType::LinkedInText], true))
                     <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin:.5rem 0">
-                        @foreach ($post->media as $media)
+                        @foreach ($shown as $media)
                             @if (str_starts_with((string) $media->mime, 'image/') && filled($media->path))
                                 {{-- The post's own copy: what will be sent, even if the original has changed since. --}}
                                 <img src="{{ route('filament.app.library.post-media', ['tenant' => $post->brand->slug, 'media' => $media->id]) }}" alt="{{ $media->name() }}" style="height:64px;border-radius:.4rem">
@@ -54,6 +67,14 @@
                 @endif
                 @if ($isInstagram && $target->type !== PostType::InstagramStory)
                     <p style="font-size:.8rem;opacity:.7;margin-top:.5rem">{{ CaptionStats::hint($caption) }}</p>
+                @endif
+                @if ($isLinkedIn)
+                    <p style="font-size:.8rem;opacity:.7;margin-top:.5rem">{{ PostForm::linkedInCount($caption) }}</p>
+                    @if ($approval->linkedInWaiting($post))
+                        <p style="font-size:.85rem;margin-top:.35rem;color:#d97706">LinkedIn version waiting for approval: press "Approve LinkedIn version" above.</p>
+                    @elseif ($post->state === \App\Enums\PostState::Approved && $approval->linkedInApproved($target))
+                        <p style="font-size:.85rem;margin-top:.35rem;color:#16a34a">LinkedIn version approved{{ $target->approved_by ? ' by '.$target->approved_by : '' }}.</p>
+                    @endif
                 @endif
             </section>
         @endforeach

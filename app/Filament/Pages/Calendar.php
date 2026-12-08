@@ -107,6 +107,7 @@ class Calendar extends Page
     private function colour(Post $post): string
     {
         $states = $post->targets->map(fn (PostTarget $t): TargetState => $t->state);
+
         return match (true) {
             $states->contains(fn (TargetState $s): bool => in_array($s, [TargetState::Failed, TargetState::Missed], true)) => '#dc2626',
             $states->contains(TargetState::Late) => '#d97706',
@@ -121,10 +122,16 @@ class Calendar extends Page
         $first = trim(strtok((string) $post->caption, "\n") ?: '') ?: 'Untitled post';
         $networks = $post->targets
             ->sortBy(fn (PostTarget $t): string => $t->network->value)
-            ->map(fn (PostTarget $t): string => $t->network === Network::FacebookPage ? 'FB' : 'IG')
+            ->map(fn (PostTarget $t): string => match ($t->network) {
+                Network::FacebookPage => 'FB',
+                Network::LinkedInOrganization => 'LI',
+                default => 'IG',
+            })
             ->implode(' · ');
+        // The colour stays the post's state; a LinkedIn version that still needs its own approval is named instead.
+        $waiting = app(Approval::class)->linkedInWaiting($post) ? ' · LinkedIn waiting for approval' : '';
 
-        return Str::limit($first, 40).($networks !== '' ? ' · '.$networks : '');
+        return Str::limit($first, 40).($networks !== '' ? ' · '.$networks : '').$waiting;
     }
 
     private function brand(): Brand

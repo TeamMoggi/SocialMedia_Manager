@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Domain\Library\LibraryScanner;
 use App\Domain\Posts\Approval;
 use App\Domain\Posts\ApprovalRefused;
+use App\Domain\Posts\CaptionBuilder;
 use App\Domain\Posts\Problem;
 use App\Enums\Network;
 use App\Enums\PostState;
@@ -14,6 +15,7 @@ use App\Models\Brand;
 use App\Models\ConnectedAccount;
 use App\Models\MediaItem;
 use App\Models\Post;
+use App\Models\PostTarget;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
@@ -222,5 +224,184 @@ class ApprovalTest extends TestCase
             Activity::where('subject_type', $post->getMorphClass())->where('subject_id', $post->id)->orderBy('id')->pluck('action')->all(),
         );
         $this->assertSame(PostState::AwaitingApproval, $post->fresh()->state);
+    }
+
+    public function test_linkedin_caption_gets_ai_line_when_ai_applies(): void
+    {
+        $post = $this->goodPost();
+        $linkedin = $post->targets()->create(['network' => Network::LinkedInOrganization, 'type' => PostType::LinkedInPhoto]);
+        $linkedin->setRelation('post', $post);
+        $this->assertSame('Sangli raisins, graded and packed. #raisins', CaptionBuilder::for($linkedin));
+
+        $this->item('one.jpg')->update(['ai_made' => true, 'shows_people' => true]);
+        $this->assertSame("Sangli raisins, graded and packed. #raisins\n\n".CaptionBuilder::AI_LINE, CaptionBuilder::for($linkedin->fresh()));
+    }
+
+    private function linkedInAccount(?CarbonImmutable $expires = null): ConnectedAccount
+    {
+        return ConnectedAccount::create(['brand_id' => $this->brand->id, 'network' => Network::LinkedInOrganization, 'external_id' => '145339181',
+            'name' => 'Moggies International', 'access_token' => 'li-key', 'token_expires_at' => $expires ?? CarbonImmutable::now()->addDays(40)]);
+    }
+
+    private function addLinkedIn(Post $post, string $caption = 'LinkedIn words (JNPT).'): PostTarget
+    {
+        return $post->targets()->create(['network' => Network::LinkedInOrganization, 'type' => PostType::LinkedInPhoto, 'caption' => $caption]);
+    }
+
+    public function test_approve_linkedin_stamps_only_linkedin(): void
+    {
+        $this->linkedInAccount();
+        $post = $this->goodPost();
+        $this->approve($post);
+        $fingerprint = $post->fresh()->approved_fingerprint;
+        $linkedin = $this->addLinkedIn($post->fresh());
+
+        $this->assertFalse($this->approval->linkedInApproved($linkedin->fresh()));
+        $this->approval->approveLinkedIn($post->fresh(), $this->brand->approvalChecklist(), 'Owner');
+
+        $linkedin->refresh();
+        $this->assertTrue($this->approval->linkedInApproved($linkedin));
+        $this->assertSame('Owner', $linkedin->approved_by);
+        $this->assertNotNull($linkedin->approved_at);
+        $this->assertSame($fingerprint, $post->fresh()->approved_fingerprint);
+        $this->assertTrue(Activity::where('action', 'LinkedIn version approved')->exists());
+    }
+
+    public function test_approve_linkedin_needs_every_rule_and_an_approved_post(): void
+    {
+        $this->linkedInAccount();
+        $post = $this->goodPost();
+        $this->addLinkedIn($post);
+
+        try {
+            $this->approval->approveLinkedIn($post->fresh(), $this->brand->approvalChecklist(), 'Owner');
+            $this->fail('A post that is not approved cannot have its LinkedIn version approved alone.');
+        } catch (ApprovalRefused) {
+        }
+        $this->approve($post->fresh());
+        $post->targets()->where('network', Network::LinkedInOrganization)->update(['approved_fingerprint' => null]);
+
+        $this->expectException(ApprovalRefused::class);
+        $this->approval->approveLinkedIn($post->fresh(), array_slice($this->brand->approvalChecklist(), 1), 'Owner');
+    }
+
+    public function test_changing_linkedin_text_reopens_only_linkedin(): void
+    {
+        $this->linkedInAccount();
+        $post = $this->goodPost();
+        $linkedin = $this->addLinkedIn($post);
+        $this->approve($post->fresh());
+        $this->assertTrue($this->approval->linkedInApproved($linkedin->fresh()));
+
+        $linkedin->update(['caption' => 'New LinkedIn words.']);
+        $reopened = $this->approval->reopenIfChanged($post->fresh(), 'Owner');
+
+        $this->assertTrue($reopened);
+        $this->assertSame(PostState::Approved, $post->fresh()->state);
+        $this->assertTrue($this->approval->stillApproved($post->fresh()));
+        $linkedin->refresh();
+        $this->assertNull($linkedin->approved_fingerprint);
+        $this->assertFalse($this->approval->linkedInApproved($linkedin));
+        $this->assertTrue(Activity::where('action', 'LinkedIn version changed, waiting for approval')->exists());
+    }
+
+    public function test_changing_media_withdraws_whole_post_including_linkedin(): void
+    {
+        $this->linkedInAccount();
+        $post = $this->goodPost(['one.jpg', 'two.jpg']);
+        $post->targets()->where('network', Network::Instagram)->delete();
+        $post->targets()->where('network', Network::FacebookPage)->update(['type' => PostType::FacebookPhotos]);
+        $linkedin = $post->targets()->create(['network' => Network::LinkedInOrganization, 'type' => PostType::LinkedInDocument, 'title' => 'Steps']);
+        $this->approve($post->fresh());
+        $this->assertTrue($this->approval->linkedInApproved($linkedin->fresh()));
+
+        [$first, $second] = $post->media()->get()->all();
+        $first->update(['position' => 2]);
+        $second->update(['position' => 1]);
+        $this->assertTrue($this->approval->reopenIfChanged($post->fresh(), 'Owner'));
+
+        $this->assertSame(PostState::AwaitingApproval, $post->fresh()->state);
+        $this->assertNull($linkedin->fresh()->approved_fingerprint);
+        $this->assertNull($linkedin->fresh()->approved_at);
+    }
+
+    public function test_approving_post_also_approves_linkedin_present(): void
+    {
+        $this->linkedInAccount();
+        $post = $this->goodPost();
+        $linkedin = $this->addLinkedIn($post);
+
+        $this->approve($post->fresh());
+
+        $this->assertNotNull($linkedin->fresh()->approved_fingerprint);
+        $this->assertTrue($this->approval->linkedInApproved($linkedin->fresh()));
+    }
+
+    public function test_linkedin_only_post_can_be_approved(): void
+    {
+        $this->linkedInAccount();
+        $post = $this->goodPost();
+        $post->targets()->whereIn('network', [Network::FacebookPage, Network::Instagram])->delete();
+        $linkedin = $this->addLinkedIn($post->fresh());
+
+        $this->assertSame([], $this->messages($post->fresh()));
+        $this->approve($post->fresh());
+
+        $this->assertSame(PostState::Approved, $post->fresh()->state);
+        $this->assertTrue($this->approval->linkedInApproved($linkedin->fresh()));
+    }
+
+    public function test_no_network_chosen_blocks(): void
+    {
+        $post = $this->goodPost();
+        $post->targets()->delete();
+
+        $this->assertContains('block: Choose at least one network.', $this->messages($post->fresh()));
+    }
+
+    public function test_key_ending_before_post_time_warns(): void
+    {
+        $this->linkedInAccount(CarbonImmutable::parse('2027-01-25 10:00:00'));
+        $post = $this->goodPost();
+        $post->update(['scheduled_at' => CarbonImmutable::parse('2027-01-28 10:00:00')]);
+        $this->addLinkedIn($post);
+
+        $messages = $this->messages($post->fresh());
+
+        $this->assertContains('warn: LinkedIn: the LinkedIn key ends on 25 Jan 2027, before this post: reconnect LinkedIn first.', $messages);
+        $this->approve($post->fresh());
+        $this->assertSame(PostState::Approved, $post->fresh()->state);
+    }
+
+    public function test_linkedin_not_connected_blocks(): void
+    {
+        $post = $this->goodPost();
+        $this->addLinkedIn($post);
+
+        $this->assertContains('block: LinkedIn: connect LinkedIn on the LinkedIn page first.', $this->messages($post->fresh()));
+    }
+
+    public function test_linkedin_problems_name_linkedin_and_use_the_title(): void
+    {
+        $this->linkedInAccount();
+        $post = $this->goodPost(['one.jpg', 'two.jpg']);
+        $post->targets()->create(['network' => Network::LinkedInOrganization, 'type' => PostType::LinkedInDocument, 'title' => '']);
+
+        $this->assertContains('block: LinkedIn: A LinkedIn document needs a title.', $this->messages($post->fresh()));
+    }
+
+    public function test_linkedin_block_does_not_stop_facebook_and_instagram(): void
+    {
+        $this->linkedInAccount();
+        $post = $this->goodPost();
+        $linkedin = $this->addLinkedIn($post);
+        $this->approve($post->fresh());
+
+        $linkedin->update(['caption' => str_repeat('a', 3100)]);
+        $this->approval->reopenIfChanged($post->fresh(), 'Owner');
+
+        $this->assertSame(PostState::Approved, $post->fresh()->state);
+        $this->assertTrue($this->approval->stillApproved($post->fresh()));
+        $this->assertFalse($this->approval->linkedInApproved($linkedin->fresh()));
     }
 }

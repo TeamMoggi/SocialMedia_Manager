@@ -11,6 +11,7 @@ use App\Filament\Resources\Posts\Pages\CreatePost;
 use App\Filament\Resources\Posts\Pages\EditPost;
 use App\Filament\Resources\Posts\Pages\ListPosts;
 use App\Filament\Resources\Posts\PostResource;
+use App\Models\Activity;
 use App\Models\Brand;
 use App\Models\ConnectedAccount;
 use App\Models\MediaItem;
@@ -206,5 +207,131 @@ class ComposerTest extends TestCase
             ->assertCanSeeTableRecords([$post])
             ->assertSee('Fri 4 Dec 2026, 11:30')
             ->assertSee('Draft');
+    }
+
+    private function linkedInAccount(): ConnectedAccount
+    {
+        return ConnectedAccount::create(['brand_id' => $this->brand->id, 'network' => Network::LinkedInOrganization, 'external_id' => '145339181',
+            'name' => 'Moggies International', 'access_token' => 'li-key', 'token_expires_at' => CarbonImmutable::now()->addDays(40)]);
+    }
+
+    private function approvedPost(): Post
+    {
+        $post = $this->goodPost();
+        app(Approval::class)->approve($post, $this->brand->approvalChecklist(), 'Owner');
+
+        return $post->fresh();
+    }
+
+    public function test_composer_saves_linkedin_document_with_title(): void
+    {
+        $account = $this->linkedInAccount();
+
+        Livewire::test(CreatePost::class)
+            ->fillForm([
+                'caption' => 'Two photos.',
+                'media' => [['media_item_id' => $this->item('one.jpg')->id], ['media_item_id' => $this->item('two.jpg')->id]],
+                'li_on' => true, 'li_type' => 'linkedin_document', 'li_title' => 'Ordering raisins: 4 steps', 'li_caption' => 'Port: Nhava Sheva (JNPT).',
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $linkedin = Post::sole()->target(Network::LinkedInOrganization);
+        $this->assertSame(PostType::LinkedInDocument, $linkedin->type);
+        $this->assertSame('Ordering raisins: 4 steps', $linkedin->title);
+        $this->assertSame('Port: Nhava Sheva (JNPT).', $linkedin->caption);
+        $this->assertSame($account->id, $linkedin->connected_account_id);
+    }
+
+    public function test_linkedin_defaults_to_document_for_carousel(): void
+    {
+        $this->linkedInAccount();
+
+        Livewire::test(CreatePost::class)
+            ->fillForm(['media' => [['media_item_id' => $this->item('one.jpg')->id], ['media_item_id' => $this->item('two.jpg')->id]]])
+            ->fillForm(['li_on' => true])
+            ->assertFormSet(['li_type' => 'linkedin_document']);
+        Livewire::test(CreatePost::class)
+            ->fillForm(['media' => [['media_item_id' => $this->item('one.jpg')->id]]])
+            ->fillForm(['li_on' => true])
+            ->assertFormSet(['li_type' => 'linkedin_photo']);
+        Livewire::test(CreatePost::class)
+            ->fillForm(['li_on' => true])
+            ->assertFormSet(['li_type' => 'linkedin_text']);
+    }
+
+    public function test_linkedin_toggle_disabled_when_not_connected(): void
+    {
+        Livewire::test(CreatePost::class)
+            ->assertFormFieldDisabled('li_on')
+            ->assertSee('Connect LinkedIn on the LinkedIn page first');
+        $this->linkedInAccount();
+        Livewire::test(CreatePost::class)
+            ->assertFormFieldEnabled('li_on');
+    }
+
+    public function test_approve_linkedin_action_visible_only_when_waiting(): void
+    {
+        $this->linkedInAccount();
+        $draft = $this->goodPost();
+        $draft->targets()->create(['network' => Network::LinkedInOrganization, 'type' => PostType::LinkedInPhoto]);
+        Livewire::test(EditPost::class, ['record' => $draft->getRouteKey()])->assertActionHidden('approveLinkedIn');
+
+        $post = $this->approvedPost();
+        $post->targets()->create(['network' => Network::LinkedInOrganization, 'type' => PostType::LinkedInPhoto, 'caption' => 'For LinkedIn (JNPT).']);
+        Livewire::test(EditPost::class, ['record' => $post->getRouteKey()])
+            ->assertActionVisible('approveLinkedIn')
+            ->assertSee('LinkedIn · Photo')
+            ->assertSee('For LinkedIn (JNPT).')
+            ->assertSee('waiting for approval')
+            ->callAction('approveLinkedIn', data: ['ticked' => $this->brand->approvalChecklist()])
+            ->assertHasNoActionErrors();
+
+        $this->assertTrue(app(Approval::class)->linkedInApproved($post->fresh()->target(Network::LinkedInOrganization)));
+        Livewire::test(EditPost::class, ['record' => $post->getRouteKey()])->assertActionHidden('approveLinkedIn');
+    }
+
+    public function test_preview_shows_linkedin_document_pages(): void
+    {
+        $this->linkedInAccount();
+        $post = $this->goodPost();
+        $post->media()->create(['media_item_id' => $this->item('two.jpg')->id, 'position' => 2]);
+        $post->targets()->create(['network' => Network::LinkedInOrganization, 'type' => PostType::LinkedInDocument, 'title' => 'Raisins']);
+
+        Livewire::test(EditPost::class, ['record' => $post->getRouteKey()])
+            ->assertSee('2 pages')
+            ->assertSee('Document title: Raisins');
+    }
+
+    public function test_adding_linkedin_on_edit_keeps_post_approved(): void
+    {
+        $this->linkedInAccount();
+        $post = $this->approvedPost();
+
+        Livewire::test(EditPost::class, ['record' => $post->getRouteKey()])
+            ->fillForm(['li_on' => true, 'li_type' => 'linkedin_photo', 'li_caption' => 'For LinkedIn.'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $post->refresh();
+        $this->assertSame(PostState::Approved, $post->state);
+        $this->assertNotNull($post->target(Network::LinkedInOrganization));
+        $this->assertTrue(Activity::where('action', 'LinkedIn version added, waiting for approval')->exists());
+
+        Livewire::test(EditPost::class, ['record' => $post->getRouteKey()])
+            ->fillForm(['li_on' => false])
+            ->call('save');
+        $this->assertNull($post->fresh()->target(Network::LinkedInOrganization));
+        $this->assertSame(PostState::Approved, $post->fresh()->state);
+        $this->assertTrue(Activity::where('action', 'LinkedIn version removed')->exists());
+    }
+
+    public function test_post_list_marks_linkedin_waiting(): void
+    {
+        $this->linkedInAccount();
+        $post = $this->approvedPost();
+        $post->targets()->create(['network' => Network::LinkedInOrganization, 'type' => PostType::LinkedInPhoto]);
+
+        $this->assertSame(['Facebook', 'Instagram', 'LinkedIn: waiting for approval'], PostResource::sendingSummary($post->fresh()));
     }
 }

@@ -2,10 +2,13 @@
 
 namespace App\Filament\Pages;
 
+use App\Domain\LinkedIn\LinkedInApi;
+use App\Domain\LinkedIn\LinkedInRehearsal;
 use App\Domain\Meta\MetaGraph;
 use App\Domain\Meta\Rehearsal;
 use App\Domain\Relay\RelayFolder;
 use App\Enums\MediaKind;
+use App\Enums\Network;
 use App\Models\Brand;
 use App\Models\MediaItem;
 use App\Models\Setting;
@@ -19,7 +22,8 @@ use Filament\Support\Icons\Heroicon;
 
 /**
  * Test send: one photo and one video from the Library go through every step to Instagram and Facebook,
- * stopping just before publishing. Allowed in Dev and App: nothing is published.
+ * stopping just before publishing; when LinkedIn is connected, one photo also goes through LinkedIn's uploads
+ * (SM-013). Allowed in Dev and App: nothing is published.
  */
 class TestSend extends Page
 {
@@ -72,6 +76,36 @@ class TestSend extends Page
                         ->status($result['ok'] ? 'success' : 'danger')
                         ->send();
                 }),
+            Action::make('runLinkedIn')
+                ->label('Run LinkedIn test send')
+                ->icon(Heroicon::OutlinedPlay)
+                ->color('gray')
+                ->visible(fn (): bool => $this->brand()->connectedAccounts()->where('network', Network::LinkedInOrganization)->exists())
+                ->modalHeading('Run LinkedIn test send')
+                ->modalDescription('Uploads one photo and a 2-page PDF made from it, waits until LinkedIn has processed them, and stops before posting: nothing is published. It takes under a minute.')
+                ->modalSubmitActionLabel('Run LinkedIn test send')
+                ->schema([
+                    Select::make('photo')
+                        ->label('Photo (.jpg)')
+                        ->options(fn (): array => self::libraryChoices($this->brand(), 'image'))
+                        ->searchable()
+                        ->required(),
+                ])
+                ->action(function (array $data): void {
+                    $photo = $this->pick($this->brand(), $data['photo']);
+                    if ($photo === null) {
+                        Notification::make()->title('Pick the photo again: it is no longer there.')->warning()->send();
+
+                        return;
+                    }
+                    set_time_limit(0);
+                    $steps = (new LinkedInRehearsal(LinkedInApi::make()))->run($this->brand(), $photo->fullPath());
+                    $ok = array_reduce($steps, fn (bool $all, array $s): bool => $all && $s['ok'], true);
+                    Notification::make()
+                        ->title($ok ? 'LinkedIn test send passed: nothing was published' : 'LinkedIn test send failed: see the steps below')
+                        ->status($ok ? 'success' : 'danger')
+                        ->send();
+                }),
         ];
     }
 
@@ -116,6 +150,7 @@ class TestSend extends Page
     {
         return [
             'last' => Setting::get('rehearsal.last'),
+            'linkedinLast' => Setting::get('rehearsal.linkedin.last'),
             'source' => (string) config('smm.library_source'),
             'zone' => Filament::getTenant()?->timezone ?? (string) config('smm.display_timezone'),
         ];

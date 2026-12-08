@@ -8,6 +8,7 @@ use App\Enums\PostState;
 use App\Enums\PostType;
 use App\Filament\Pages\Calendar;
 use App\Models\Brand;
+use App\Models\ConnectedAccount;
 use App\Models\Post;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -126,5 +127,19 @@ class CalendarTest extends TestCase
             ->assertOk()
             ->assertSee('vendor/fullcalendar/6.1.15/index.global.min.js', escape: false)
             ->assertSee('Waiting for approval');
+    }
+
+    public function test_calendar_title_marks_linkedin_waiting(): void
+    {
+        ConnectedAccount::create(['brand_id' => $this->brand->id, 'network' => Network::LinkedInOrganization, 'external_id' => '145339181',
+            'name' => 'Moggies International', 'access_token' => 'li-key', 'token_expires_at' => CarbonImmutable::parse('2027-01-25', 'UTC')]);
+        $post = $this->makePost('2026-12-04 07:00:00');
+        $post->targets()->create(['network' => Network::LinkedInOrganization, 'type' => PostType::LinkedInText]);
+        $post->update(['state' => PostState::Approved, 'approved_fingerprint' => app(Approval::class)->fingerprint($post->fresh())]);
+
+        $events = Livewire::test(Calendar::class)->instance()->calendarEvents('2026-11-30T00:00:00Z', '2026-12-07T00:00:00Z');
+
+        $this->assertSame('Raisin grading Reel · FB · IG · LI · LinkedIn waiting for approval', $events[0]['title']);
+        $this->assertSame(PostState::Approved->color(), $events[0]['color']);
     }
 }

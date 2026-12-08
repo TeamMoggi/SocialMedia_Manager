@@ -4,17 +4,18 @@ namespace App\Filament\Resources\Posts\Pages;
 
 use App\Domain\Posts\Approval;
 use App\Domain\Posts\ApprovalRefused;
+use App\Domain\Websites\Picks;
+use App\Enums\Network;
 use App\Enums\PostState;
 use App\Filament\Resources\Posts\PostResource;
 use App\Filament\Resources\Posts\Schemas\PostForm;
 use App\Models\Activity;
 use App\Models\Post;
+use App\Models\WebsitePick;
 use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
-use App\Domain\Websites\Picks;
-use App\Models\WebsitePick;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -61,7 +62,14 @@ class EditPost extends EditRecord
     protected function afterSave(): void
     {
         $post = $this->post();
+        $approved = $post->state === PostState::Approved;
+        $hadLinkedIn = $post->targets()->where('network', Network::LinkedInOrganization)->exists();
         PostForm::saveTargets($post, $this->targetData);
+        $hasLinkedIn = $post->targets()->where('network', Network::LinkedInOrganization)->exists();
+        // The LinkedIn version has its own approval: adding or removing it never touches the post's approval.
+        if ($approved && $hasLinkedIn !== $hadLinkedIn) {
+            Activity::record($post->brand, $post, $hasLinkedIn ? 'LinkedIn version added, waiting for approval' : 'LinkedIn version removed', [], $this->who());
+        }
         if ($this->timeChange !== null) {
             [$new] = $this->timeChange;
             if ($new === null) {
@@ -100,18 +108,7 @@ class EditPost extends EditRecord
                 ->modalHeading('Approve this post')
                 ->modalDescription('Approves the post as last saved. Nothing is published until its time.')
                 ->modalSubmitActionLabel('Approve')
-                ->schema(fn (): array => [
-                    CheckboxList::make('ticked')
-                        ->label('Brand rules: tick each one you have checked')
-                        ->options(fn (): array => array_combine($rules = $this->post()->brand->approvalChecklist(), $rules))
-                        ->required()
-                        ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-                            $rules = $this->post()->brand->approvalChecklist();
-                            if (count(array_intersect((array) $value, $rules)) !== count($rules)) {
-                                $fail('Tick every brand rule before approving.');
-                            }
-                        }),
-                ])
+                ->schema(fn (): array => [$this->checklistField()])
                 ->action(function (array $data, Action $action): void {
                     try {
                         app(Approval::class)->approve($this->post(), (array) $data['ticked'], $this->who());
@@ -121,6 +118,25 @@ class EditPost extends EditRecord
                     }
                     $this->getRecord()->refresh();
                     Notification::make()->title('Approved')->success()->send();
+                }),
+            Action::make('approveLinkedIn')
+                ->label('Approve LinkedIn version')
+                ->icon(Heroicon::OutlinedCheckBadge)
+                ->color('success')
+                ->visible(fn (): bool => $this->linkedInWaiting())
+                ->modalHeading('Approve the LinkedIn version')
+                ->modalDescription('Approves the LinkedIn version as last saved. The rest of the post stays as it is. Nothing is published until its time.')
+                ->modalSubmitActionLabel('Approve LinkedIn version')
+                ->schema(fn (): array => [$this->checklistField()])
+                ->action(function (array $data, Action $action): void {
+                    try {
+                        app(Approval::class)->approveLinkedIn($this->post(), (array) $data['ticked'], $this->who());
+                    } catch (ApprovalRefused $e) {
+                        Notification::make()->title($e->getMessage())->danger()->send();
+                        $action->halt();
+                    }
+                    $this->getRecord()->refresh();
+                    Notification::make()->title('LinkedIn version approved')->success()->send();
                 }),
             Action::make('withdraw')
                 ->label('Withdraw approval')
@@ -176,6 +192,25 @@ class EditPost extends EditRecord
                     Activity::record($record->brand, null, 'post deleted', ['caption' => Str::limit((string) $record->caption, 80)], $this->who());
                 }),
         ];
+    }
+
+    private function checklistField(): CheckboxList
+    {
+        return CheckboxList::make('ticked')
+            ->label('Brand rules: tick each one you have checked')
+            ->options(fn (): array => array_combine($rules = $this->post()->brand->approvalChecklist(), $rules))
+            ->required()
+            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                $rules = $this->post()->brand->approvalChecklist();
+                if (count(array_intersect((array) $value, $rules)) !== count($rules)) {
+                    $fail('Tick every brand rule before approving.');
+                }
+            });
+    }
+
+    private function linkedInWaiting(): bool
+    {
+        return app(Approval::class)->linkedInWaiting($this->post()->fresh());
     }
 
     private function websiteFormData(): array
