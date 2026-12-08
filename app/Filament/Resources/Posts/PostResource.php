@@ -74,9 +74,19 @@ class PostResource extends Resource
     /** @return list<string> each network and where its sending stands, for example "Facebook: Published" */
     public static function sendingSummary(Post $post): array
     {
+        $linkedInWaiting = app(Approval::class)->linkedInWaiting($post);
+
         return $post->targets
             ->sortBy(fn (PostTarget $t): string => $t->network->value)
-            ->map(fn (PostTarget $t): string => ($t->network === Network::FacebookPage ? 'Facebook' : 'Instagram').($t->state === TargetState::Waiting ? '' : ': '.$t->state->label()))
+            ->map(fn (PostTarget $t): string => match ($t->network) {
+                Network::FacebookPage => 'Facebook',
+                Network::LinkedInOrganization => 'LinkedIn',
+                default => 'Instagram',
+            }.match (true) {
+                $t->network === Network::LinkedInOrganization && $linkedInWaiting => ': waiting for approval',
+                $t->state === TargetState::Waiting => '',
+                default => ': '.$t->state->label(),
+            })
             ->values()
             ->all();
     }

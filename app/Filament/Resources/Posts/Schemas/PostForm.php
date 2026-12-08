@@ -2,8 +2,10 @@
 
 namespace App\Filament\Resources\Posts\Schemas;
 
+use App\Domain\LinkedIn\LittleText;
 use App\Domain\Posts\CaptionStats;
 use App\Domain\Posts\PostMediaCopier;
+use App\Domain\Publishing\TargetCleanup;
 use App\Enums\AccountStatus;
 use App\Enums\Network;
 use App\Enums\PostType;
@@ -24,17 +26,18 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 
 /**
- * Writing a post: one main caption, the photos and videos in order, a time, and a version for Facebook and
- * for Instagram. The network versions are saved as post targets (saveTargets), not as post columns.
+ * Writing a post: one main caption, the photos and videos in order, a time, and a version for Facebook, for
+ * Instagram and for LinkedIn (SM-013; LinkedIn has its own approval). The network versions are saved as post targets (saveTargets), not as post columns.
  */
 final class PostForm
 {
     /** Form fields that belong to the network versions, not to the post itself. */
-    public const TARGET_FIELDS = ['fb_on', 'fb_type', 'fb_caption', 'fb_link', 'ig_on', 'ig_type', 'ig_caption'];
+    public const TARGET_FIELDS = ['fb_on', 'fb_type', 'fb_caption', 'fb_link', 'ig_on', 'ig_type', 'ig_caption', 'li_on', 'li_type', 'li_caption', 'li_title'];
 
     public static function configure(Schema $schema): Schema
     {
@@ -133,6 +136,38 @@ final class PostForm
                         ->live(debounce: 500)
                         ->visible(fn (Get $get): bool => (bool) $get('ig_on')),
                 ]),
+            Section::make('LinkedIn')
+                ->schema([
+                    Toggle::make('li_on')
+                        ->label('Post on the LinkedIn company page')
+                        ->live()
+                        // An existing LinkedIn version can always be switched off, even after LinkedIn was disconnected.
+                        ->disabled(fn (Get $get): bool => ! self::linkedInConnected() && ! $get('li_on'))
+                        ->helperText(fn (): ?string => self::linkedInConnected() ? 'LinkedIn has its own approval: approving the post approves it too; a LinkedIn version added later waits for "Approve LinkedIn version".' : 'Connect LinkedIn on the LinkedIn page first.')
+                        ->afterStateUpdated(function (?bool $state, Get $get, Set $set): void {
+                            if ($state && blank($get('li_type'))) {
+                                $set('li_type', self::defaultLinkedInType((array) $get('media')));
+                            }
+                        }),
+                    Select::make('li_type')
+                        ->label('Kind of post')
+                        ->options(PostType::forNetwork(Network::LinkedInOrganization))
+                        ->live()
+                        ->visible(fn (Get $get): bool => (bool) $get('li_on'))
+                        ->required(fn (Get $get): bool => (bool) $get('li_on')),
+                    Textarea::make('li_caption')
+                        ->label('LinkedIn text (empty = the main caption)')
+                        ->rows(6)
+                        ->live(debounce: 500)
+                        ->hint(fn (?string $state, Get $get): string => self::linkedInCount(filled($state) ? $state : (string) $get('caption')))
+                        ->visible(fn (Get $get): bool => (bool) $get('li_on')),
+                    TextInput::make('li_title')
+                        ->label('Document title')
+                        ->helperText('LinkedIn shows it on the document. Up to 100 characters.')
+                        ->maxLength(100)
+                        ->visible(fn (Get $get): bool => $get('li_on') && $get('li_type') === PostType::LinkedInDocument->value)
+                        ->required(fn (Get $get): bool => $get('li_on') && $get('li_type') === PostType::LinkedInDocument->value),
+                ]),
             // Website posts (SM-012): on a new post here; on a saved post with the "Show on website" button.
             Section::make('Show on website')
                 ->description('Nothing goes to a website unless you tick it. The post goes there once it is live. Not part of the post, so it never changes its approval.')
@@ -169,6 +204,7 @@ final class PostForm
     {
         $facebook = $post->targets()->where('network', Network::FacebookPage)->first();
         $instagram = $post->targets()->where('network', Network::Instagram)->first();
+        $linkedin = $post->targets()->where('network', Network::LinkedInOrganization)->first();
 
         return [
             'fb_on' => $facebook !== null,
@@ -178,6 +214,10 @@ final class PostForm
             'ig_on' => $instagram !== null,
             'ig_type' => $instagram?->type?->value,
             'ig_caption' => $instagram?->caption,
+            'li_on' => $linkedin !== null,
+            'li_type' => $linkedin?->type?->value,
+            'li_caption' => $linkedin?->caption,
+            'li_title' => $linkedin?->title,
         ];
     }
 
@@ -186,10 +226,17 @@ final class PostForm
         $versions = [
             [Network::FacebookPage, 'fb', true],
             [Network::Instagram, 'ig', false],
+            [Network::LinkedInOrganization, 'li', false],
         ];
         foreach ($versions as [$network, $key, $hasLink]) {
             if (empty($data["{$key}_on"]) || blank($data["{$key}_type"] ?? null)) {
-                $post->targets()->where('network', $network)->delete();
+                foreach ($post->targets()->where('network', $network)->get() as $gone) {
+                    // A prepared LinkedIn upload is forgotten first; nothing is public before the post time.
+                    if ($network === Network::LinkedInOrganization) {
+                        app(TargetCleanup::class)->release($gone);
+                    }
+                    $gone->delete();
+                }
 
                 continue;
             }
@@ -204,7 +251,9 @@ final class PostForm
                 'link' => $hasLink && $data["{$key}_type"] === PostType::FacebookLink->value && filled($data['fb_link'] ?? null)
                     ? trim((string) $data['fb_link']) : null,
                 'connected_account_id' => $account?->id,
-            ]);
+            ] + ($network === Network::LinkedInOrganization ? [
+                'title' => $data['li_type'] === PostType::LinkedInDocument->value && filled($data['li_title'] ?? null) ? trim((string) $data['li_title']) : null,
+            ] : []));
         }
         $post->unsetRelation('targets');
     }
@@ -230,6 +279,46 @@ final class PostForm
             : ($item->width ? "{$item->width}×{$item->height}" : '');
 
         return trim(($item->group?->name ?? '').' / '.$item->fileName().' ('.$item->kind->label().($facts !== '' ? ', '.$facts : '').')');
+    }
+
+    /**
+     * LinkedIn's kind for the attached files: Document for 2 or more photos, Photo for 1 photo, Video for 1 video,
+     * otherwise Text (spec §7.2).
+     *
+     * @param  array<array-key, mixed>  $items  the media repeater's rows
+     */
+    public static function defaultLinkedInType(array $items): string
+    {
+        $ids = array_filter(array_map(fn ($row): mixed => is_array($row) ? ($row['media_item_id'] ?? null) : null, $items));
+        $media = MediaItem::query()->whereIn('id', $ids)->get();
+        $videos = $media->filter(fn (MediaItem $m): bool => $m->kind->isVideo())->count();
+        $photos = $media->filter(fn (MediaItem $m): bool => $m->kind->isImage())->count();
+
+        return match (true) {
+            $videos === 0 && $photos >= 2 => PostType::LinkedInDocument->value,
+            $videos === 0 && $photos === 1 => PostType::LinkedInPhoto->value,
+            $videos === 1 && $photos === 0 => PostType::LinkedInVideo->value,
+            default => PostType::LinkedInText->value,
+        };
+    }
+
+    /** "1,234 of 3,000 characters", counted as LinkedIn counts them (after the reserved characters are escaped). */
+    public static function linkedInCount(string $text): string
+    {
+        $max = (int) config('smm.limits.linkedin.text.max_chars');
+
+        return number_format(mb_strlen(LittleText::escape(trim($text)))).' of '.number_format($max).' characters (as LinkedIn counts them)';
+    }
+
+    private static function linkedInConnected(): bool
+    {
+        $brand = Filament::getTenant();
+
+        return $brand !== null && ConnectedAccount::query()
+            ->where('brand_id', $brand->getKey())
+            ->where('network', Network::LinkedInOrganization)
+            ->whereIn('status', [AccountStatus::Connected, AccountStatus::Expiring])
+            ->exists();
     }
 
     private static function brand(): Brand

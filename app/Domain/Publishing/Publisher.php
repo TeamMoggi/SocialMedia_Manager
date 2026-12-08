@@ -108,6 +108,9 @@ final class Publisher
         if ($target->post->state !== PostState::Approved) {
             throw new ApprovalRefused('Approve the post again first.');
         }
+        if ($target->network === Network::LinkedInOrganization && ! $this->approval->linkedInApproved($target->fresh())) {
+            throw new ApprovalRefused('Approve the LinkedIn version first: open the post and press "Approve LinkedIn version".');
+        }
         if (! $this->reset($target, true)) {
             return;
         }

@@ -7,6 +7,7 @@ use App\Domain\Publishing\WakeTasks;
 use App\Enums\AccountStatus;
 use App\Enums\Network;
 use App\Enums\PostState;
+use App\Enums\TargetState;
 use App\Models\Activity;
 use App\Models\ConnectedAccount;
 use App\Models\MediaItem;
@@ -212,6 +213,17 @@ final class Approval
         ]));
     }
 
+    /** The post is approved and has a LinkedIn version that still waits for its own approval (added or changed later). */
+    public function linkedInWaiting(Post $post): bool
+    {
+        if ($post->state !== PostState::Approved) {
+            return false;
+        }
+        $target = $this->linkedInTarget($post);
+
+        return $target !== null && $target->state !== TargetState::Published && ! $this->linkedInApproved($target);
+    }
+
     public function linkedInTarget(Post $post): ?PostTarget
     {
         $post->loadMissing('targets');
@@ -255,6 +267,7 @@ final class Approval
             })
             ->values()
             ->all();
+
         return hash('sha256', json_encode([(string) $post->caption, $targets, $this->mediaList($post), AiLabel::applies($post)]));
     }
 
