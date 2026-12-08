@@ -22,14 +22,18 @@ use Carbon\CarbonImmutable;
  */
 final class Approval
 {
-    /** @return list<Problem> */
-    public function problems(Post $post, bool $checkTime = true): array
+    /**
+     * @param  bool|null  $linkedIn  null: every version; false: leave the LinkedIn version out (the Facebook and Instagram
+     *                               gate); true: only the LinkedIn version's own problems plus the post's
+     * @return list<Problem>
+     */
+    public function problems(Post $post, bool $checkTime = true, ?bool $linkedIn = null): array
     {
         $post->load(['targets', 'media.mediaItem']);
         $problems = [];
 
         if ($post->targets->isEmpty()) {
-            $problems[] = Problem::block('Choose Facebook, Instagram or both.');
+            $problems[] = Problem::block('Choose at least one network.');
         }
 
         if ($post->scheduled_at === null) {
@@ -46,13 +50,19 @@ final class Approval
         $files = $post->media->map(fn (PostMedia $media): array => $media->toRuleFile())->all();
         foreach ($post->targets as $target) {
             /** @var PostTarget $target */
+            $isLinkedIn = $target->network === Network::LinkedInOrganization;
+            if ($linkedIn !== null && $isLinkedIn !== $linkedIn) {
+                continue;
+            }
             $prefix = self::prefix($target->network);
-            if (! $this->connected($post, $target->network)) {
+            if ($isLinkedIn) {
+                array_push($problems, ...$this->linkedInAccountProblems($post, $prefix));
+            } elseif (! $this->connected($post, $target->network)) {
                 $what = $target->network === Network::FacebookPage ? 'the Facebook Page' : 'Instagram';
                 $problems[] = Problem::block("{$prefix}connect {$what} on the Meta page first.");
             }
             $target->setRelation('post', $post);
-            foreach (MediaRules::check($target->type, $files, CaptionBuilder::for($target), $target->link) as $problem) {
+            foreach (MediaRules::check($target->type, $files, CaptionBuilder::for($target), $target->link, $target->title) as $problem) {
                 $problems[] = $problem->withPrefix($prefix);
             }
         }
@@ -75,14 +85,7 @@ final class Approval
         if (! in_array($post->state, [PostState::Draft, PostState::AwaitingApproval], true)) {
             throw new ApprovalRefused('Only a draft or a post waiting for approval can be approved.');
         }
-        $required = $post->brand->approvalChecklist();
-        $given = array_values(array_unique(array_map('strval', $ticked)));
-        sort($given);
-        $wanted = $required;
-        sort($wanted);
-        if ($given !== $wanted) {
-            throw new ApprovalRefused('Tick every brand rule before approving.');
-        }
+        $required = $this->requireChecklist($post, $ticked);
         foreach ($this->problems($post) as $problem) {
             if ($problem->blocks()) {
                 throw new ApprovalRefused("This post can't be approved yet: {$problem->message}");
@@ -96,6 +99,7 @@ final class Approval
             'checklist' => array_map(fn (string $item): array => ['item' => $item, 'ticked' => true], $required),
             'approved_fingerprint' => $this->fingerprint($post),
         ]);
+        $this->stampLinkedIn($post, $by);
         Activity::record($post->brand, $post, 'approved', ['checklist' => $required], $by);
         app(WakeTasks::class)->sync();
     }
@@ -117,19 +121,102 @@ final class Approval
         foreach ($post->targets()->get() as $target) {
             $cleanup->release($target->setRelation('post', $post));
         }
+        // The LinkedIn version's own approval goes with the post's.
+        $post->targets()->where('network', Network::LinkedInOrganization)
+            ->update(['approved_fingerprint' => null, 'approved_at' => null, 'approved_by' => null]);
         Activity::record($post->brand, $post, 'approval withdrawn', ['reason' => $reason], $by);
         app(WakeTasks::class)->sync();
     }
 
-    /** Sends an approved post back for approval if its content changed since it was approved. */
+    /**
+     * Sends an approved post back for approval if its content changed since it was approved. When only its LinkedIn
+     * version changed, only that version waits for approval again; Facebook and Instagram are untouched (spec §7.3).
+     *
+     * @return bool true when something went back for approval
+     */
     public function reopenIfChanged(Post $post, string $by): bool
     {
-        if ($post->state !== PostState::Approved || $this->fingerprint($post) === $post->approved_fingerprint) {
+        if ($post->state !== PostState::Approved) {
             return false;
         }
-        $this->withdraw($post, $by, 'the post changed');
+        if ($this->fingerprint($post) !== $post->approved_fingerprint) {
+            $this->withdraw($post, $by, 'the post changed');
+
+            return true;
+        }
+        $linkedin = $this->linkedInTarget($post);
+        if ($linkedin === null || $linkedin->approved_fingerprint === null
+            || hash_equals($linkedin->approved_fingerprint, (string) $this->linkedInFingerprint($post))) {
+            return false;
+        }
+        $linkedin->update(['approved_fingerprint' => null, 'approved_at' => null, 'approved_by' => null]);
+        app(TargetCleanup::class)->release($linkedin->setRelation('post', $post));
+        Activity::record($post->brand, $post, 'LinkedIn version changed, waiting for approval', [], $by);
+        app(WakeTasks::class)->sync();
 
         return true;
+    }
+
+    /**
+     * Approves the LinkedIn version of an approved post on its own, against the same brand rules (spec §7.3): used when
+     * the version was added or changed after the post was approved.
+     *
+     * @param  list<string>  $ticked
+     */
+    public function approveLinkedIn(Post $post, array $ticked, string $by): void
+    {
+        if ($post->state !== PostState::Approved) {
+            throw new ApprovalRefused('Approve the post first: its LinkedIn version is approved with it.');
+        }
+        if ($this->linkedInTarget($post) === null) {
+            throw new ApprovalRefused('This post has no LinkedIn version.');
+        }
+        $required = $this->requireChecklist($post, $ticked);
+        foreach ($this->problems($post, true, linkedIn: true) as $problem) {
+            if ($problem->blocks()) {
+                throw new ApprovalRefused("The LinkedIn version can't be approved yet: {$problem->message}");
+            }
+        }
+        $this->stampLinkedIn($post, $by);
+        Activity::record($post->brand, $post, 'LinkedIn version approved', ['checklist' => $required], $by);
+        app(WakeTasks::class)->sync();
+    }
+
+    /** The LinkedIn gate: the post is still approved and its LinkedIn version is exactly what was approved. */
+    public function linkedInApproved(PostTarget $target): bool
+    {
+        if ($target->network !== Network::LinkedInOrganization || $target->approved_fingerprint === null) {
+            return false;
+        }
+        $post = Post::find($target->post_id);
+
+        return $post !== null
+            && $this->stillApproved($post)
+            && hash_equals($target->approved_fingerprint, (string) $this->linkedInFingerprint($post))
+            && ! MediaRules::hasBlock($this->problems($post, checkTime: false, linkedIn: true));
+    }
+
+    /** What the LinkedIn version's approval covers: the media in order, the AI label, and the version as it will be sent. */
+    public function linkedInFingerprint(Post $post): ?string
+    {
+        $post->load(['targets', 'media']);
+        $target = $this->linkedInTarget($post);
+        if ($target === null) {
+            return null;
+        }
+        $target->setRelation('post', $post);
+
+        return hash('sha256', (string) json_encode([
+            $this->mediaList($post), AiLabel::applies($post),
+            $target->type->value, (string) $target->caption, (string) $target->title, CaptionBuilder::for($target),
+        ]));
+    }
+
+    public function linkedInTarget(Post $post): ?PostTarget
+    {
+        $post->loadMissing('targets');
+
+        return $post->targets->first(fn (PostTarget $t): bool => $t->network === Network::LinkedInOrganization);
     }
 
     /** Changes only the time; an approved post stays approved. */
@@ -151,13 +238,15 @@ final class Approval
     }
 
     /**
-     * What approval covers: the caption, each network's version as it will be sent (its final caption, with the AI
-     * line) and the media in order, plus whether the AI label applies. Not the time.
+     * What the post's approval covers: the caption, the Facebook and Instagram versions as they will be sent (final
+     * caption, with the AI line) and the media in order, plus whether the AI label applies. Not the time, and not the
+     * LinkedIn version, which has its own fingerprint (linkedInFingerprint, spec §7.3).
      */
     public function fingerprint(Post $post): string
     {
         $post->load(['targets', 'media']);
         $targets = $post->targets
+            ->reject(fn (PostTarget $t): bool => $t->network === Network::LinkedInOrganization)
             ->sortBy(fn (PostTarget $t): string => $t->network->value)
             ->map(function (PostTarget $t) use ($post): array {
                 $t->setRelation('post', $post);
@@ -166,25 +255,20 @@ final class Approval
             })
             ->values()
             ->all();
-        $media = $post->media
-            ->sortBy('position')
-            ->map(fn (PostMedia $m): array => [$m->media_item_id, $m->hash])
-            ->values()
-            ->all();
-
-        return hash('sha256', json_encode([(string) $post->caption, $targets, $media, AiLabel::applies($post)]));
+        return hash('sha256', json_encode([(string) $post->caption, $targets, $this->mediaList($post), AiLabel::applies($post)]));
     }
 
     /**
      * The gate the publisher (part 3) checks right before handing a post over or publishing it: approved, nothing
-     * changed since, and nothing that blocks it now (its time passing is not a reason).
+     * changed since, and nothing that blocks it now (its time passing is not a reason). LinkedIn problems never stop
+     * Facebook and Instagram; the LinkedIn version has its own gate, linkedInApproved().
      */
     public function stillApproved(Post $post): bool
     {
         return $post->state === PostState::Approved
             && $post->approved_fingerprint !== null
             && hash_equals($post->approved_fingerprint, $this->fingerprint($post))
-            && ! MediaRules::hasBlock($this->problems($post, checkTime: false));
+            && ! MediaRules::hasBlock($this->problems($post, checkTime: false, linkedIn: false));
     }
 
     /**
@@ -221,6 +305,64 @@ final class Approval
 
     public static function prefix(Network $network): string
     {
-        return $network === Network::FacebookPage ? 'Facebook: ' : 'Instagram: ';
+        return match ($network) {
+            Network::FacebookPage => 'Facebook: ',
+            Network::Instagram => 'Instagram: ',
+            Network::LinkedInOrganization => 'LinkedIn: ',
+        };
+    }
+
+    /**
+     * @param  list<string>  $ticked
+     * @return list<string> the brand rules, all ticked
+     */
+    private function requireChecklist(Post $post, array $ticked): array
+    {
+        $required = $post->brand->approvalChecklist();
+        $given = array_values(array_unique(array_map('strval', $ticked)));
+        sort($given);
+        $wanted = $required;
+        sort($wanted);
+        if ($given !== $wanted) {
+            throw new ApprovalRefused('Tick every brand rule before approving.');
+        }
+
+        return $required;
+    }
+
+    /** @return list<array{0: ?int, 1: ?string}> the media in order, as both fingerprints see them */
+    private function mediaList(Post $post): array
+    {
+        return $post->media->sortBy('position')->map(fn (PostMedia $m): array => [$m->media_item_id, $m->hash])->values()->all();
+    }
+
+    private function stampLinkedIn(Post $post, string $by): void
+    {
+        $fresh = $post->fresh();
+        $this->linkedInTarget($fresh)?->update([
+            'approved_fingerprint' => $this->linkedInFingerprint($fresh),
+            'approved_at' => CarbonImmutable::now(),
+            'approved_by' => $by,
+        ]);
+    }
+
+    /** @return list<Problem> the LinkedIn page must be connected, and its key should last until the post time */
+    private function linkedInAccountProblems(Post $post, string $prefix): array
+    {
+        $account = ConnectedAccount::query()
+            ->where('brand_id', $post->brand_id)
+            ->where('network', Network::LinkedInOrganization)
+            ->whereIn('status', [AccountStatus::Connected, AccountStatus::Expiring])
+            ->first();
+        if ($account === null) {
+            return [Problem::block("{$prefix}connect LinkedIn on the LinkedIn page first.")];
+        }
+        if ($post->scheduled_at !== null && $account->token_expires_at !== null && $account->token_expires_at->lessThan($post->scheduled_at)) {
+            $zone = $post->brand->timezone ?: (string) config('smm.display_timezone');
+
+            return [Problem::warn("{$prefix}the LinkedIn key ends on {$account->token_expires_at->setTimezone($zone)->format('j M Y')}, before this post: reconnect LinkedIn first.")];
+        }
+
+        return [];
     }
 }

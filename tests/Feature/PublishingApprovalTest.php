@@ -163,4 +163,24 @@ class PublishingApprovalTest extends TestCase
         $this->assertSame([TargetState::Waiting, 0, 0, null], [$fresh->state, $fresh->attempts, $fresh->late_days, $fresh->last_error]);
         $this->assertArrayNotHasKey('permanent', $fresh->work ?? []);
     }
+
+    public function test_adding_linkedin_to_approved_post_keeps_facebook_handed_over(): void
+    {
+        Http::fake(['graph.facebook.com/*' => Http::response(['success' => true])]);
+        ConnectedAccount::create(['brand_id' => $this->brand->id, 'network' => Network::LinkedInOrganization, 'external_id' => '145339181', 'name' => 'Moggies International', 'access_token' => 'li', 'token_expires_at' => CarbonImmutable::now()->addDays(40)]);
+        $t = $this->handedOver();
+        $t->update(['work' => ['fb_held' => ['fingerprint' => 'x', 'at' => 'y']]]);
+        $post = $t->post->fresh();
+
+        $linkedin = PostTarget::create(['post_id' => $post->id, 'network' => Network::LinkedInOrganization, 'type' => PostType::LinkedInText, 'caption' => 'For LinkedIn']);
+        $reopened = app(Approval::class)->reopenIfChanged($post->fresh(), 'owner');
+
+        $this->assertFalse($reopened);
+        $this->assertSame(PostState::Approved, $post->fresh()->state);
+        $this->assertSame(TargetState::HandedToFacebook, $t->fresh()->state);
+        $this->assertSame(['fingerprint' => 'x', 'at' => 'y'], $t->fresh()->work['fb_held']);
+        $this->assertSame(0, $this->sent('DELETE', '/p_9'));
+        $this->assertTrue(app(Approval::class)->stillApproved($post->fresh()));
+        $this->assertFalse(app(Approval::class)->linkedInApproved($linkedin->fresh()));
+    }
 }
