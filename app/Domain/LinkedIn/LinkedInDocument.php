@@ -33,7 +33,7 @@ final class LinkedInDocument
             }
         }
         if (! is_file($path)) {
-            self::write($media->all(), $path);
+            self::fromFiles($media->map(fn (PostMedia $m): string => $m->fullPath())->values()->all(), $path);
         }
 
         return $path;
@@ -48,19 +48,22 @@ final class LinkedInDocument
         return ($safe === '' ? 'document' : $safe).'.pdf';
     }
 
-    /** @param list<PostMedia> $media */
-    private static function write(array $media, string $path): void
+    /**
+     * Writes a PDF of the given photos, one per page, each page the photo's own shape (also used by Test send).
+     *
+     * @param  list<string>  $files
+     */
+    public static function fromFiles(array $files, string $path): void
     {
         $pdf = new FPDF('P', 'pt');
         $pdf->SetAutoPageBreak(false);
         $pdf->SetMargins(0, 0, 0);
         $temporary = [];
         try {
-            foreach ($media as $item) {
-                $file = $item->fullPath();
+            foreach ($files as $file) {
                 $size = @getimagesize($file);
                 if ($size === false) {
-                    throw new RuntimeException("The copy of '{$item->name()}' could not be read for the LinkedIn document.");
+                    throw new RuntimeException("The copy of '".basename($file)."' could not be read for the LinkedIn document.");
                 }
                 [$width, $height] = [$size[0] * 0.75, $size[1] * 0.75];
                 if ($size[2] !== IMAGETYPE_JPEG) {
