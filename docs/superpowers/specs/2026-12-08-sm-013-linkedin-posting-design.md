@@ -1,6 +1,6 @@
 # SM-013 — LinkedIn posting from the app (design)
 
-Tracker #53 (step 2 of "LinkedIn, in order"). Written 8 Dec 2026; the owner is reviewing it (not approved yet, nothing is built until it is).
+Tracker #53 (step 2 of "LinkedIn, in order"). Written 8 Dec 2026; APPROVED by the owner 8 Dec 2026 (in chat), including the calls in section 7.10.
 
 ## 1. Why
 
