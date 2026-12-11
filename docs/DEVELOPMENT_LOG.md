@@ -4,6 +4,18 @@ Newest entry first. Ids SM-001, SM-002, ... Each entry says what changed, why, h
 
 ---
 
+## Fix — the bell never got its notices (11 Dec 2026)
+
+**Why:** you asked why no pop-up appeared for P01 (11 Dec). The pop-ups were fine: Windows' notification history held 9 from the app (P01 published on Instagram, LinkedIn and Facebook; P08 late, then published late). They went quietly to the notification centre (Win+N) because the laptop had just woken with the screen off. But the check found that **the bell inside the app had never received a single notice**: every notice was put in a queue (`QUEUE_CONNECTION=database` in the `.env`) and nothing in the App works through that queue. 14 were waiting in App. This also hit the daily account check: warnings such as "access expires soon", "Meta key stopped working" and "LinkedIn key stopped working" would not have reached the bell, and the website-post problem notices neither. The tests did not see it because they run with the queue set to "sync".
+
+**What changed:** a small `App\Support\Bell::send()` puts a notice under the bell at once (`notifyNow`), and all five places that told the bell use it: published / late / missed / failed posts (`Notifier`), the three warnings of `smm:check-accounts`, and website-post problems (`WebsiteSender`). The Windows pop-up is unchanged.
+
+**Checks:** 3 new tests (`BellTest`), run with the App's own queue setting (`database`): a published post and a Meta key warning each reach the bell with nothing left in the queue, and no app code calls Filament's queued `sendToDatabase()` any more. All 3 failed before the fix (0 notices, the notice sat in the queue). Full suite 596 of 596 pass; code style clean. Real check in Dev (DevData, queue = database): a test notice reached the bell at once, 0 jobs queued; the test notice was removed.
+
+**Where:** branch `fix/bell-notices` in Dev. **Waiting for merge.** After the merge: `git pull` in App and `php artisan optimize:clear`; nothing to install or migrate. Then the 14 notices waiting in App can be delivered once with `php artisan queue:work --stop-when-empty` (or cleared, if you prefer an empty bell).
+
+---
+
 ## SM-014 — "How to use" and "Development log" in the side menu (8 Dec 2026)
 
 **Why:** you asked where to find the guide and this log in the app (8 Dec 2026). They were only files in the docs folder.

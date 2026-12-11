@@ -10,6 +10,7 @@ use App\Models\NetworkPost;
 use App\Models\Post;
 use App\Models\Website;
 use App\Models\WebsitePick;
+use App\Support\Bell;
 use Carbon\CarbonImmutable;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Collection;
@@ -315,6 +316,6 @@ final class WebsiteSender
 
     private function bell(Brand $brand, string $title, string $text, string $status): void
     {
-        Notification::make()->title($title)->body($text)->status($status)->sendToDatabase($brand->users);
+        Bell::send(Notification::make()->title($title)->body($text)->status($status), $brand->users);
     }
 }

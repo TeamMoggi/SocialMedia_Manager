@@ -3,6 +3,7 @@
 namespace App\Domain\Publishing;
 
 use App\Models\PostTarget;
+use App\Support\Bell;
 use Filament\Notifications\Notification;
 
 /** Tells the owner what happened to a post: an in-app notice (the bell), and a Windows pop-up where available. */
@@ -42,7 +43,7 @@ class Notifier
             'late' => $notification->warning(),
             default => $notification->danger(),
         };
-        $notification->sendToDatabase($brand->users);
+        Bell::send($notification, $brand->users);
         Popup::show((string) $notification->getTitle(), $text);
     }
 }

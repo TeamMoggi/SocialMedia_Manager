@@ -11,6 +11,7 @@ use App\Enums\AccountStatus;
 use App\Enums\Network;
 use App\Models\Brand;
 use App\Models\ConnectedAccount;
+use App\Support\Bell;
 use Carbon\CarbonImmutable;
 use Filament\Notifications\Notification;
 use Illuminate\Console\Command;
@@ -41,15 +42,14 @@ class CheckAccountsCommand extends Command
 
             if (in_array($new, [AccountStatus::Expiring, AccountStatus::Expired], true)) {
                 $brand = $account->brand;
-                Notification::make()
+                Bell::send(Notification::make()
                     ->title($new === AccountStatus::Expired
                         ? "Reconnect {$account->name}"
                         : "{$account->name}: access expires soon")
                     ->body($new === AccountStatus::Expired
                         ? "Access to this {$account->network->label()} ({$brand->name}) has expired. Posts to it will fail until it is reconnected."
                         : "Access to this {$account->network->label()} ({$brand->name}) expires on {$account->token_expires_at->setTimezone($brand->timezone)->format('j M Y')}. Reconnect it before then.")
-                    ->status($new === AccountStatus::Expired ? 'danger' : 'warning')
-                    ->sendToDatabase($brand->users);
+                    ->status($new === AccountStatus::Expired ? 'danger' : 'warning'), $brand->users);
             }
         });
 
@@ -85,11 +85,10 @@ class CheckAccountsCommand extends Command
                 $this->line("LinkedIn key: {$problem}");
 
                 if ($newlyBroken) {
-                    Notification::make()
+                    Bell::send(Notification::make()
                         ->title('LinkedIn key stopped working')
                         ->body("{$problem} Until then nothing can be posted to LinkedIn for {$brand->name}.")
-                        ->danger()
-                        ->sendToDatabase($brand->users);
+                        ->danger(), $brand->users);
                 }
             });
     }
@@ -139,11 +138,10 @@ class CheckAccountsCommand extends Command
             $this->line("Meta key: {$problem}");
 
             if ($newlyBroken->isNotEmpty()) {
-                Notification::make()
+                Bell::send(Notification::make()
                     ->title('Meta key stopped working')
                     ->body("{$problem} Until then nothing can be posted to Facebook or Instagram for {$brand->name}.")
-                    ->danger()
-                    ->sendToDatabase($brand->users);
+                    ->danger(), $brand->users);
             }
         });
     }
