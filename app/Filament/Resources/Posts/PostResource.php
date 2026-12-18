@@ -22,10 +22,14 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 /** Posts: write once with a version per network, check against Meta's rules, and approve against the brand rules. */
 class PostResource extends Resource
 {
+    /** The State filter's extra choice: approved and published on every network (not a stored state). */
+    public const POSTED = 'posted';
+
     protected static ?string $model = Post::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedPencilSquare;
@@ -56,14 +60,34 @@ class PostResource extends Resource
                     ->label('Networks')
                     ->state(fn (Post $record): array => self::sendingSummary($record))
                     ->badge(),
-                TextColumn::make('state')->label('State')->badge(),
+                TextColumn::make('state')
+                    ->label('State')
+                    ->badge()
+                    ->formatStateUsing(fn (Post $record, PostState $state): string => $record->isPosted() ? 'Posted' : $state->getLabel())
+                    ->color(fn (Post $record, PostState $state): string => $record->isPosted() ? 'info' : $state->getColor()),
                 TextColumn::make('red_checks')
                     ->label('Red checks')
-                    ->state(fn (Post $record): int => count(array_filter(app(Approval::class)->problems($record), fn ($p) => $p->blocks())))
+                    // A posted post has nothing left to check (its time has passed, which is no fault).
+                    ->state(fn (Post $record): int => $record->isPosted() ? 0
+                        : count(array_filter(app(Approval::class)->problems($record), fn ($p) => $p->blocks())))
                     ->color(fn (int $state): string => $state > 0 ? 'danger' : 'success'),
             ])
             ->filters([
-                SelectFilter::make('state')->label('State')->options(PostState::class),
+                SelectFilter::make('state')
+                    ->label('State')
+                    ->options([
+                        PostState::Draft->value => PostState::Draft->getLabel(),
+                        PostState::AwaitingApproval->value => PostState::AwaitingApproval->getLabel(),
+                        PostState::Approved->value => PostState::Approved->getLabel(),
+                        self::POSTED => 'Posted',
+                    ])
+                    // Approved and Posted do not overlap: Approved is what is still to go out on some network.
+                    ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                        null, '' => $query,
+                        self::POSTED => $query->posted(),
+                        PostState::Approved->value => $query->approvedNotPosted(),
+                        default => $query->where('state', $data['value']),
+                    }),
             ])
             ->recordActions([EditAction::make()->label('Open')])
             ->defaultSort('scheduled_at')
