@@ -317,6 +317,8 @@ class PublishingReviewFixesTest extends TestCase
         $this->cleanup();
         $this->handlers[] = fn (Request $r, string $p) => $r->method() === 'DELETE' ? Http::response(['error' => ['code' => 1, 'message' => 'down']], 500) : null;
         $t = $this->approved(PostType::FacebookText, '2026-12-14 06:00:00', ['state' => TargetState::HandedToFacebook, 'external_id' => '15_9']);
+        // Taking a copy back checks the real clock (the post must not have gone out yet), so the clock is set before the post's time.
+        CarbonImmutable::setTestNow($this->at('2026-12-04 06:00:00'));
 
         $deleted = $t->post->fresh()->delete();
 
@@ -505,6 +507,8 @@ class PublishingReviewFixesTest extends TestCase
     {
         $this->handlers[] = fn (Request $r, string $p) => $r->method() === 'DELETE' ? Http::response(['error' => ['code' => 100, 'message' => 'Object does not exist']], 400) : null;
         $t = $this->approved(PostType::FacebookText, '2026-12-14 06:00:00', ['state' => TargetState::HandedToFacebook, 'external_id' => '15_9']);
+        // Taking a copy back checks the real clock (the post must not have gone out yet), so the clock is set before the post's time.
+        CarbonImmutable::setTestNow($this->at('2026-12-04 06:00:00'));
 
         (new FacebookSender($this->graph()))->withdraw($t);
 

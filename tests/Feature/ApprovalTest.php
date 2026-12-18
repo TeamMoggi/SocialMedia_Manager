@@ -16,6 +16,7 @@ use App\Models\ConnectedAccount;
 use App\Models\MediaItem;
 use App\Models\Post;
 use App\Models\PostTarget;
+use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
@@ -361,6 +362,9 @@ class ApprovalTest extends TestCase
 
     public function test_key_ending_before_post_time_warns(): void
     {
+        // Approval refuses past times, so the clock is set to a day before the key and the post it simulates.
+        Carbon::setTestNow('2027-01-20 10:00:00');
+        CarbonImmutable::setTestNow('2027-01-20 10:00:00');
         $this->linkedInAccount(CarbonImmutable::parse('2027-01-25 10:00:00'));
         $post = $this->goodPost();
         $post->update(['scheduled_at' => CarbonImmutable::parse('2027-01-28 10:00:00')]);
