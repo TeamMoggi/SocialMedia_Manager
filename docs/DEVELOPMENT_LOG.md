@@ -4,6 +4,21 @@ Newest entry first. Ids SM-001, SM-002, ... Each entry says what changed, why, h
 
 ---
 
+## SM-015 — "Posted" in the Posts list's State filter (18 Dec 2026)
+
+**Why:** you asked for a **Posted** choice in the State filter (18 Dec 2026). Published posts were listed as *Approved*, mixed with the posts still to go out, and showed a red check only because their time had passed.
+
+**What changed**
+- The State filter has a fourth choice, **Posted**: approved posts published on every network they have. It is worked out from each network's sending state; nothing new is stored.
+- **Approved** in the filter now means approved and still to go out on at least one network, so Approved and Posted never list the same post. A post sent on one network but not (yet) on another stays under Approved.
+- The **State** column shows **Posted** (blue) for those posts, and their **Red checks** show 0.
+
+**Checks:** 3 new tests in `ComposerTest` (each filter choice lists the right posts; the Posted label and 0 red checks; the Posted rule with a missed network, a draft and a post without networks), written first and seen failing; `ComposerTest` 19 of 19 pass; code style clean. Full suite 594 of 596: the 2 failures (`PublishingReviewFixesTest`, fixed date 14 Dec 2026 now in the past) fail the same way on main without this change, to be fixed separately.
+
+**Where:** branch `feat/sm-015-posted-filter` in Dev. **Waiting for merge.** After the merge: `git pull` in App and `php artisan optimize:clear`; nothing to install or migrate.
+
+---
+
 ## SM-014 — "How to use" and "Development log" in the side menu (8 Dec 2026)
 
 **Why:** you asked where to find the guide and this log in the app (8 Dec 2026). They were only files in the docs folder.
