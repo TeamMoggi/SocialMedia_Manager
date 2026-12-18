@@ -4,6 +4,18 @@ Newest entry first. Ids SM-001, SM-002, ... Each entry says what changed, why, h
 
 ---
 
+## Fix — three more tests that depended on today's date (18 Dec 2026)
+
+**Why:** two tests in `PublishingReviewFixesTest` started failing once their post time, 14 Dec 2026, had passed: taking a Facebook copy back reads the real clock on purpose (a post that may already be out is not taken back). A run with the clock moved forward found one more that would fail after 28 Jan 2027: `ApprovalTest::test_key_ending_before_post_time_warns` (approval refuses a past time).
+
+**What changed:** each of the three tests now sets the clock to the time it simulates, as in the 7 Dec fix. No app code changed.
+
+**Checks:** full suite 596 of 596 pass today. With the clock moved to 20 Jan 2027 and to 15 Mar 2027 (a temporary switch in the test setup, not committed) nothing else fails, so no other test runs out before mid-March 2027. The other fixed dates in the tests are either times passed in explicitly or LinkedIn key end dates checked against those times.
+
+**Where:** branch `fix/sm-015-live-and-date-tests` in Dev. **Waiting for merge.** After the merge: `git pull` in App; nothing else (tests only, plus this log and the guide).
+
+---
+
 ## SM-015 — "Posted" in the Posts list's State filter (18 Dec 2026)
 
 **Why:** you asked for a **Posted** choice in the State filter (18 Dec 2026). Published posts were listed as *Approved*, mixed with the posts still to go out, and showed a red check only because their time had passed.
@@ -15,7 +27,7 @@ Newest entry first. Ids SM-001, SM-002, ... Each entry says what changed, why, h
 
 **Checks:** 3 new tests in `ComposerTest` (each filter choice lists the right posts; the Posted label and 0 red checks; the Posted rule with a missed network, a draft and a post without networks), written first and seen failing; `ComposerTest` 19 of 19 pass; code style clean. Full suite 594 of 596: the 2 failures (`PublishingReviewFixesTest`, fixed date 14 Dec 2026 now in the past) fail the same way on main without this change, to be fixed separately.
 
-**Where:** branch `feat/sm-015-posted-filter` in Dev. **Waiting for merge.** After the merge: `git pull` in App and `php artisan optimize:clear`; nothing to install or migrate.
+**Where:** merged 18 Dec 2026 (pull request #16, main `db0d298`) and **live in App** the same day: App pulled, caches cleared, `smm:doctor` OK. Checked in App: **Posted** lists the 7 posts already out (P09, its LinkedIn version, P08, P01, P03, R1, P11), and the Posts page shows the Posted choice and badges. Tracker #55 done.
 
 ---
 
@@ -29,7 +41,7 @@ Newest entry first. Ids SM-001, SM-002, ... Each entry says what changed, why, h
 
 **Checks:** 6 new tests (menu links in a new tab, guide, its picture, nothing outside `docs/assets`, the log page, other computers refused); full suite 593 of 593 pass; code style clean. In Dev the two pages, the logo and the menu links were opened on a running copy.
 
-**Where:** branch `feat/help-link` in Dev. **Waiting for merge.** After the merge: `git pull` in App and `php artisan optimize:clear`; nothing to install or migrate.
+**Where:** merged 8 Dec 2026 (pull request #15, main `36dd7d5`) and **live in App** the same day: App pulled, caches cleared, both pages open in the running App. Tracker #54 done.
 
 ---
 
