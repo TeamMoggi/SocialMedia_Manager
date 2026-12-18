@@ -6,6 +6,7 @@ use App\Domain\Publishing\TargetCleanup;
 use App\Enums\Network;
 use App\Enums\PostState;
 use App\Enums\TargetState;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -71,6 +72,30 @@ class Post extends Model
     public function target(Network $network): ?PostTarget
     {
         return $this->targets->first(fn (PostTarget $target): bool => $target->network === $network);
+    }
+
+    /** Posted: approved, and every network's version is published (a post with any version still to go is not). */
+    public function isPosted(): bool
+    {
+        return $this->state === PostState::Approved
+            && $this->targets->isNotEmpty()
+            && $this->targets->every(fn (PostTarget $target): bool => $target->state === TargetState::Published);
+    }
+
+    /** The same rule as isPosted(), for list filters. */
+    public function scopePosted(Builder $query): void
+    {
+        $query->where('state', PostState::Approved->value)
+            ->whereHas('targets')
+            ->whereDoesntHave('targets', fn (Builder $q) => $q->where('state', '!=', TargetState::Published->value));
+    }
+
+    /** Approved but not posted yet: at least one version is still to go out (or did not go out). */
+    public function scopeApprovedNotPosted(Builder $query): void
+    {
+        $query->where('state', PostState::Approved->value)
+            ->where(fn (Builder $q) => $q->doesntHave('targets')
+                ->orWhereHas('targets', fn (Builder $t) => $t->where('state', '!=', TargetState::Published->value)));
     }
 
     public function mediaDir(): string

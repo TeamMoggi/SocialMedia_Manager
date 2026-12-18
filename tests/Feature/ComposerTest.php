@@ -7,6 +7,7 @@ use App\Domain\Posts\Approval;
 use App\Enums\Network;
 use App\Enums\PostState;
 use App\Enums\PostType;
+use App\Enums\TargetState;
 use App\Filament\Resources\Posts\Pages\CreatePost;
 use App\Filament\Resources\Posts\Pages\EditPost;
 use App\Filament\Resources\Posts\Pages\ListPosts;
@@ -16,6 +17,7 @@ use App\Models\Brand;
 use App\Models\ConnectedAccount;
 use App\Models\MediaItem;
 use App\Models\Post;
+use App\Models\PostTarget;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
@@ -207,6 +209,62 @@ class ComposerTest extends TestCase
             ->assertCanSeeTableRecords([$post])
             ->assertSee('Fri 4 Dec 2026, 11:30')
             ->assertSee('Draft');
+    }
+
+    /** @param  list<TargetState>  $states  one per network version (Facebook, Instagram) */
+    private function postWithTargets(string $caption, PostState $state, array $states): Post
+    {
+        $post = $this->goodPost($caption);
+        // Straight to the database: no approval or sending code runs, only the list is under test.
+        Post::whereKey($post->id)->update(['state' => $state->value]);
+        foreach ($post->targets()->orderBy('id')->get() as $i => $target) {
+            PostTarget::whereKey($target->id)->update(['state' => $states[$i]->value]);
+        }
+
+        return $post->fresh();
+    }
+
+    public function test_posted_filter_lists_posts_sent_on_every_network(): void
+    {
+        $posted = $this->postWithTargets('All sent', PostState::Approved, [TargetState::Published, TargetState::Published]);
+        $partly = $this->postWithTargets('Half sent', PostState::Approved, [TargetState::Published, TargetState::Waiting]);
+        $queued = $this->postWithTargets('Not sent yet', PostState::Approved, [TargetState::HandedToFacebook, TargetState::Waiting]);
+        $waiting = $this->postWithTargets('Needs approval', PostState::AwaitingApproval, [TargetState::Waiting, TargetState::Waiting]);
+
+        Livewire::test(ListPosts::class)
+            ->filterTable('state', 'posted')
+            ->assertCanSeeTableRecords([$posted])
+            ->assertCanNotSeeTableRecords([$partly, $queued, $waiting]);
+
+        // Approved now means approved and still to go out somewhere, so the two filters do not overlap.
+        Livewire::test(ListPosts::class)
+            ->filterTable('state', 'approved')
+            ->assertCanSeeTableRecords([$partly, $queued])
+            ->assertCanNotSeeTableRecords([$posted, $waiting]);
+
+        Livewire::test(ListPosts::class)
+            ->filterTable('state', 'awaiting_approval')
+            ->assertCanSeeTableRecords([$waiting])
+            ->assertCanNotSeeTableRecords([$posted, $partly, $queued]);
+    }
+
+    public function test_list_shows_posted_and_no_red_checks_for_a_sent_post(): void
+    {
+        $posted = $this->postWithTargets('All sent', PostState::Approved, [TargetState::Published, TargetState::Published]);
+        Post::whereKey($posted->id)->update(['scheduled_at' => CarbonImmutable::now()->subDay()]);
+        $posted = $posted->fresh();
+
+        Livewire::test(ListPosts::class)
+            ->assertTableColumnFormattedStateSet('state', 'Posted', $posted)
+            ->assertTableColumnStateSet('red_checks', 0, $posted);
+    }
+
+    public function test_post_is_posted_only_when_every_network_is_published(): void
+    {
+        $this->assertTrue($this->postWithTargets('a', PostState::Approved, [TargetState::Published, TargetState::Published])->isPosted());
+        $this->assertFalse($this->postWithTargets('b', PostState::Approved, [TargetState::Published, TargetState::Missed])->isPosted());
+        $this->assertFalse($this->postWithTargets('c', PostState::Draft, [TargetState::Waiting, TargetState::Waiting])->isPosted());
+        $this->assertFalse(Post::create(['brand_id' => $this->brand->id, 'caption' => 'no networks', 'state' => PostState::Approved])->isPosted());
     }
 
     private function linkedInAccount(): ConnectedAccount
